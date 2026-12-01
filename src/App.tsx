@@ -24,6 +24,7 @@ import Upgrades from './pages/Upgrades'
 import Contacts from './pages/Contacts'
 import Office from './pages/Office'
 import OfficeReturn from './components/OfficeReturn'
+import Plan from './pages/Plan'
 
 export default function App() {
   const access = useAccess()
@@ -93,6 +94,7 @@ export default function App() {
               <Route path="/calendar" element={<Home uploading={up.stage === 'working'} step={up.step} />} />
               <Route path="/day" element={<Day uploading={up.stage === 'working'} step={up.step} />} />
               <Route path="/tasks" element={<Tasks />} />
+              <Route path="/plan" element={<Plan />} />
               <Route path="/work" element={<Work />} />
               <Route path="/projects" element={<Projects />} />
               <Route path="/upgrades" element={<Upgrades />} />

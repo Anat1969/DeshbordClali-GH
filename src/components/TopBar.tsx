@@ -12,6 +12,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/office', label: 'המשרד', icon: 'briefcase' },
   { to: '/calendar', label: 'יומן', icon: 'calendar' },
   { to: '/tasks', label: 'משימות', icon: 'check' },
+  { to: '/plan', label: 'תוכנית', icon: 'note' },
   { to: '/work', label: 'שיחה', icon: 'spark' },
   { to: '/contacts', label: 'אנשי קשר', icon: 'users' },
   { to: '/projects', label: 'פרויקטים', icon: 'chart' },
