@@ -337,3 +337,14 @@ SUPABASE_SERVICE_ROLE_KEY=
 - פעולות חדשות: `dna` (פלטה, גופנים, קומפוזיציה ועקרונות, להעתקה או לשמירה), `note` (פתק). שניהם נשמרים כמשימה עם הפרטים בהערה. כמה אנשי קשר או כמה אירועים מוצגים יחד עם "שמירת כולם".
 - **המודל `claude-sonnet-4-5` הוצא משימוש ב-30.11.2026**, ומאז כל חילוץ ממסמך נכשל. `yoman-work` ו-`yoman-api` עברו ל-`claude-sonnet-5-5`. `yoman-extract` עודכן בקוד בלבד: האתר לא קורא לו.
 - תשובה של המודל שאינה JSON מוצגת כתשובה של הבוט, ולא כשגיאה. כישלון של Claude נרשם ביומן הפונקציה עם הסיבה.
+
+---
+
+## בדיקת המודלים הלילית (06.12.2026)
+המודל `claude-sonnet-4-5` נעלם ב-30.11.2026, וכל חילוץ ממסמך נכשל בשקט שבוע שלם. מאז יש בדיקה שמתריעה לפני.
+- **Edge Function `yoman-models`** (verify_jwt false, אימות ב-`x-cron-secret` מ-`yoman_office_config`), pg_cron `yoman-models-nightly` ב-01:07 UTC.
+- בודקת כל מודל ב-`IN_USE`, וגם ערך של הסודות `CLAUDE_MODEL`, `KNO_MODEL` ו-`ANTHROPIC_MODEL` אם הוא מודל Claude, מול `GET /v1/models/<id>` (בלי טוקנים). 404 הוא "לא זמין".
+- סורקת את דף ההוצאה משימוש של Anthropic. הדף הוא טבלה, ולכן נקרא רק המצב שבא מיד אחרי שם המודל (Active, Deprecated, Retired). חיפוש המילה בסביבה הקרובה נתן שלוש התראות שווא בבדיקה הראשונה.
+- ממצא נכנס לתור המשרד כהצעה מסוג `model_fix` (רמה 2, `claude_code`, לא אוטומטי), עם פרומפט שמחליף את המודל בכל הפונקציות ולא נוגע בסודות. ענת רואה אותה בהחלטות ובתדריך הבוקר.
+- מודל חדש בשימוש: מוסיפים ל-`IN_USE` ב-`supabase/functions/yoman-models/index.ts`.
+- **סריקת 06.12.2026:** כ-90 פונקציות בפרויקט. תוקנו `yoman-work`, `yoman-api`, `yoman-extract` ו-`architaip-claude` (haiku-4-5 ל-haiku-5-5). נשארו לבדיקה: `idiot-role` (נתיב fal עם `anthropic/claude-sonnet-4.5`, גיבוי שלישי), ברירת המחדל `claude-opus-5` ב-`architaip-claude`, ו-`concept-post` ו-`concept-to-recipe` שנטענים מ-ModelChai-GH.
