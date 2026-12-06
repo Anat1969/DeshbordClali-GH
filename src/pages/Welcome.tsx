@@ -23,6 +23,7 @@ const KIND: Record<InspireCard['kind'], { icon: IconName; ink: string; bar: stri
   song: { icon: 'music', ink: '#3B3188', bar: '#4B3FA8' },
   distilled: { icon: 'spark', ink: '#8A6D00', bar: '#F2C514' },
   word: { icon: 'star', ink: '#5B6270', bar: '#9AA3B2' },
+  muse: { icon: 'diamond', ink: '#8C3B5E', bar: '#C2185B' },
 }
 
 // השראה בשורות מסודרות: משפט העצמה לבד, שלושה כרטיסי קריאה, אימון ואקטואליה, ושיר ומילה
@@ -30,6 +31,7 @@ const ROWS: { kinds: InspireCard['kind'][]; grid: string }[] = [
   { kinds: ['power'], grid: '' },
   { kinds: ['insight', 'exercise', 'distilled'], grid: 'sm:grid-cols-2 lg:grid-cols-3' },
   { kinds: ['train', 'news'], grid: 'lg:grid-cols-[3fr_2fr]' },
+  { kinds: ['muse'], grid: '' },
   { kinds: ['song', 'word'], grid: 'sm:grid-cols-2' },
 ]
 
@@ -117,7 +119,7 @@ function AppIcon({ cover, name }: { cover: string | null; name: string }) {
 
 const POETIC: InspireCard['kind'][] = ['power', 'song', 'word', 'distilled']
 
-function Card({ card, big, index = 0 }: { card: InspireCard; big?: boolean; index?: number }) {
+export function Card({ card, big, index = 0 }: { card: InspireCard; big?: boolean; index?: number }) {
   const k = KIND[card.kind]
   const poetic = POETIC.includes(card.kind)
   const appName = card.app?.name ?? card.source
@@ -126,6 +128,11 @@ function Card({ card, big, index = 0 }: { card: InspireCard; big?: boolean; inde
   const appUrl = deep ?? card.app?.url ?? card.url ?? null
   return (
     <article className={`rise flex h-full flex-col overflow-hidden rounded-lg bg-white shadow-btn ${big ? 'p-6 sm:p-9' : 'p-5'}`} style={{ borderTop: `4px solid ${k.bar}`, '--d': `${index * 120}ms` } as React.CSSProperties}>
+      {card.image && (
+        <a href={appUrl ?? card.image} target="_blank" rel="noopener noreferrer" className="-mx-5 -mt-5 mb-4 block" aria-label={`פתיחת היצירה ב${appName}`}>
+          <img src={card.image} alt={card.title ?? ''} loading="lazy" className="aspect-[16/9] w-full object-cover" />
+        </a>
+      )}
       <p className="flex items-center gap-2 text-sm font-semibold" style={{ color: k.ink }}>
         <Icon name={k.icon} size={18} />
         {card.label}

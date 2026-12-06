@@ -10,6 +10,7 @@ import Day from './pages/Day'
 import EventDetail from './pages/EventDetail'
 import Settings from './pages/Settings'
 import HomeSwitch from './pages/HomeViews'
+import Inspire from './pages/Inspire'
 import { Ctx } from './lib/ctx'
 import { useAccess } from './hooks/useAccess'
 import { useEvents } from './hooks/useEvents'
@@ -90,6 +91,7 @@ export default function App() {
             <Routes>
               {/* דף הבית הוא תדרוך הבוקר, והאפליקציה נפתחת עליו */}
               <Route path="/" element={<HomeSwitch />} />
+              <Route path="/inspire" element={<Inspire />} />
               <Route path="/welcome" element={<Navigate to="/" replace />} />
               <Route path="/calendar" element={<Home uploading={up.stage === 'working'} step={up.step} />} />
               <Route path="/day" element={<Day uploading={up.stage === 'working'} step={up.step} />} />
