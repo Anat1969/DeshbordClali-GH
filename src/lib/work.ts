@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { api } from './api'
 import { normalizePhone } from './whatsapp'
+import type { Attachment } from './attach'
 
 // מסך עבודה, אנשי קשר וקישורים חשובים. הכול דרך הפונקציה yoman-work (המפתח של Claude נשאר בשרת)
 export interface Contact { name: string; email: string; phone: string }
@@ -12,6 +13,8 @@ export type WorkAction =
   | { type: 'task'; text: string }
   | { type: 'whatsapp'; to_name: string; to_phone: string; text: string }
   | { type: 'contact'; name: string; email: string; phone: string }
+  | { type: 'dna'; title: string; palette: { hex: string; role: string }[]; fonts: string[]; composition: string; mood: string; principles: string[] }
+  | { type: 'note'; title: string; body: string }
   | { type: 'none'; message: string }
 
 // תור בשיחה, כפי שהוא נשלח לשרת כהקשר
@@ -67,9 +70,12 @@ export function parseContacts(text: string): Contact[] {
   return out
 }
 
-export async function interpret(command: string, categories: string[], history: Turn[] = []): Promise<{ reply: string; actions: WorkAction[]; options: string[] }> {
+export async function interpret(command: string, categories: string[], history: Turn[] = [], att?: Attachment): Promise<{ reply: string; actions: WorkAction[]; options: string[] }> {
   if (!supabase) throw new Error('השיחה זמינה אחרי חיבור לשרת.')
-  const r = await api<{ reply: string; actions: WorkAction[]; options?: string[] }>('interpret', { command, categories, history }, FN)
+  // קובץ טקסט נשלח כחלק מההודעה. תמונה ו-PDF נשלחים כקובץ, והבוט רואה אותם
+  const textFile = att?.kind === 'text' ? `\n\n[תוכן הקובץ ${att.name}]:\n${att.data}` : ''
+  const file = att && att.kind !== 'text' ? { mime: att.mime, data: att.data, name: att.name } : undefined
+  const r = await api<{ reply: string; actions: WorkAction[]; options?: string[] }>('interpret', { command: (command + textFile).slice(0, 22000), categories, history, file }, FN)
   return { ...r, options: r.options ?? [] }
 }
 

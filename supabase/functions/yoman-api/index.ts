@@ -57,7 +57,7 @@ async function extract(b: { text?: string; mime?: string; data?: string; categor
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 1024, messages: [{ role: 'user', content }] }),
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 1024, messages: [{ role: 'user', content }] }),
   })
   if (!res.ok) return json({ error: 'extraction_failed', status: res.status }, 502)
   const out = await res.json()
@@ -95,7 +95,7 @@ async function extractMany(b: { mime?: string; data?: string; categories?: strin
     method: 'POST',
     headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-5-5',
       max_tokens: 4096,
       messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: b.mime, data: b.data } }, { type: 'text', text: manyPrompt(cats) }] }],
     }),

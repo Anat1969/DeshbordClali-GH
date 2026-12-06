@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
       'anthropic-version': '2023-06-01',
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 1024, messages: [{ role: 'user', content }] }),
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 1024, messages: [{ role: 'user', content }] }),
   })
   if (!res.ok) return json({ error: 'extraction failed' }, 502)
 

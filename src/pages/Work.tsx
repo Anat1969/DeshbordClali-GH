@@ -4,19 +4,18 @@ import Icon, { IconButton } from '../components/Icon'
 import { useSpeech } from '../hooks/useSpeech'
 import { useApp } from '../lib/ctx'
 import { SLOTS } from '../lib/categories'
-import { createTask } from '../lib/tasks'
+import { createTask, updateTask } from '../lib/tasks'
 import { getContacts, gmailUrl, interpret, saveContacts, whatsappUrl, type Contact, type Turn, type WorkAction } from '../lib/work'
-import { extractMany } from '../lib/claude'
+import { ACCEPT, prepareAttachment, type Attachment } from '../lib/attach'
 import { GUIDE } from '../lib/guide'
 import { emptyDraft, type EventDraft } from '../types'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// הודעה בשיחה: של ענת, או של הבוט (טקסט, שאלה עם תשובות מוצעות, פעולות לאישור, או אירועים שנקראו מתמונה)
-type ShotState = { url: string; busy: boolean; drafts: EventDraft[] }
+// הודעה בשיחה: של ענת (טקסט ואולי קובץ), או של הבוט (טקסט, שאלה עם תשובות מוצעות, ופעולות לאישור)
 type Msg =
-  | { id: number; role: 'me'; text: string; image?: string }
-  | { id: number; role: 'bot'; text: string; actions?: WorkAction[]; options?: string[]; shot?: ShotState; error?: boolean; hello?: boolean }
+  | { id: number; role: 'me'; text: string; att?: Attachment }
+  | { id: number; role: 'bot'; text: string; actions?: WorkAction[]; options?: string[]; error?: boolean; hello?: boolean }
 
 const HELLO: Msg = { id: 0, role: 'bot', hello: true, text: 'שלום ענת.\nכתבי או אמרי מה לעשות, ואני מכין את הפעולה.\nשום דבר לא יוצא בלי אישור שלך.' }
 // השיחה נשמרת בזמן מעבר בין מסכים, עד רענון הדף או "שיחה חדשה"
@@ -27,8 +26,8 @@ const EXAMPLES = GUIDE['/work'].items.filter((i) => i.ask).slice(0, 5)
 const isAsk = (m: Msg | undefined) => !!m && m.role === 'bot' && !m.error && (m.actions ?? []).some((a) => a.type === 'none')
 // מה נשלח לשרת כהקשר: הטקסט של כל תור, וסיכום קצר של מה שהבוט הכין
 const toTurn = (m: Msg): Turn => {
-  if (m.role === 'me') return { role: 'me', text: m.text || '(תמונה)' }
-  const made = (m.actions ?? []).filter((a) => a.type !== 'none').map((a) => (a.type === 'email' ? `מייל ל${a.to_name}` : a.type === 'whatsapp' ? `ווצאפ ל${a.to_name}` : a.type === 'event' ? `אירוע: ${a.title} ב-${a.event_date}` : a.type === 'task' ? `משימה: ${a.text}` : a.type === 'contact' ? `איש קשר: ${a.name}` : ''))
+  if (m.role === 'me') return { role: 'me', text: [m.text, m.att ? `(צירפתי קובץ: ${m.att.name})` : ''].filter(Boolean).join(' ') }
+  const made = (m.actions ?? []).filter((a) => a.type !== 'none').map((a) => (a.type === 'email' ? `מייל ל${a.to_name}` : a.type === 'whatsapp' ? `ווצאפ ל${a.to_name}` : a.type === 'event' ? `אירוע: ${a.title} ב-${a.event_date}` : a.type === 'task' ? `משימה: ${a.text}` : a.type === 'contact' ? `איש קשר: ${a.name}` : a.type === 'dna' ? `DNA עיצובי: ${a.title}` : a.type === 'note' ? `פתק: ${a.title}` : ''))
   return { role: 'bot', text: [m.text, made.length ? `[הכנתי: ${made.join('; ')}]` : ''].filter(Boolean).join(' ') }
 }
 
@@ -42,6 +41,9 @@ export default function Work() {
   const speech = useSpeech((t) => setCmd((v) => (v + ' ' + t).trim()))
   const [busy, setBusy] = useState(false)
   const [contacts, setContacts] = useState<Contact[]>([])
+  // קובץ שצורף ומחכה בתיבה: נשלח יחד עם ההודעה הבאה
+  const [att, setAtt] = useState<Attachment | null>(null)
+  const [attBusy, setAttBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -70,63 +72,70 @@ export default function Work() {
 
   const send = async (text: string) => {
     const c = text.trim()
-    if (!c || busy) return
+    if ((!c && !att) || busy || attBusy) return
     speech.stop()
-    const history = msgs.filter((m) => !('hello' in m && m.hello) && !(m.role === 'bot' && (m.error || m.shot))).slice(-8).map(toTurn)
-    setMsgs((l) => [...l, { id: seq++, role: 'me', text: c }])
+    const history = msgs.filter((m) => !('hello' in m && m.hello) && !(m.role === 'bot' && m.error)).slice(-8).map(toTurn)
+    // קובץ חדש נשלח עכשיו. בלי קובץ חדש, הקובץ האחרון בשיחה נשלח שוב אם צורף בשש ההודעות האחרונות,
+    // כדי שתשובה לשאלה של הבוט ("לשמור כאיש קשר") תתבצע על אותו מסמך
+    const file = att ?? [...msgs].slice(-6).reverse().find((m): m is Extract<Msg, { role: 'me' }> => m.role === 'me' && !!m.att)?.att
+    setMsgs((l) => [...l, { id: seq++, role: 'me', text: c, att: att ?? undefined }])
     setCmd('')
+    setAtt(null)
     setBusy(true)
     try {
-      const r = await interpret(c, SLOTS.map((s) => app.cats.names[s.key].trim()).filter(Boolean), history)
+      const r = await interpret(c, SLOTS.map((s) => app.cats.names[s.key].trim()).filter(Boolean), history, file)
       const q = r.actions.filter((a) => a.type === 'none').map((a) => (a.type === 'none' ? a.message : ''))
       // שאלה של הבוט היא הטקסט של הבועה. אם יש גם פעולות, המשפט הפותח נשאר מעליה
       const text = [r.actions.length > q.length || !q.length ? r.reply : '', ...q].filter(Boolean).join('\n')
       setMsgs((l) => [...l, { id: seq++, role: 'bot', text, actions: r.actions, options: q.length ? r.options : [] }])
     } catch (e) {
       const msg = e instanceof Error ? e.message : ''
-      setMsgs((l) => [...l, { id: seq++, role: 'bot', error: true, text: msg === 'no_anthropic_key' ? 'חסר מפתח Claude בשרת.' : msg && !/^[a-z_]+$/.test(msg) ? msg : 'לא הצלחתי להבין את הבקשה.\nאפשר לנסח שוב, כאן למטה.' }])
+      setMsgs((l) => [...l, { id: seq++, role: 'bot', error: true, text: msg === 'no_anthropic_key' ? 'חסר מפתח Claude בשרת.' : msg === 'file_too_big' ? 'הקובץ גדול מדי לקריאה.\nאפשר לצרף רק את העמודים הרלוונטיים, או צילום מסך שלהם.' : msg && !/^[a-z_]+$/.test(msg) ? msg : 'לא הצלחתי להבין את הבקשה.\nאפשר לנסח שוב, כאן למטה.' }])
     } finally {
       setBusy(false)
       box.current?.focus()
     }
   }
 
-  // תמונה שהודבקה, נגררה או נבחרה: קוראים ממנה את כל האירועים ומציגים לאישור
-  const readShot = async (file: File) => {
-    if (!file.type.startsWith('image/')) return app.toast('צריך תמונה: PNG, JPG או WEBP')
-    const url = URL.createObjectURL(file)
-    const id = seq++
-    setMsgs((l) => [...l, { id: seq++, role: 'me', text: '', image: url }, { id, role: 'bot', text: '', shot: { url, busy: true, drafts: [] } }])
-    const set = (p: Partial<Msg>) => setMsgs((l) => l.map((m) => (m.id === id ? ({ ...m, ...p } as Msg) : m)))
+  // קובץ שהודבק, נגרר או נבחר: מוכן בתיבה, וענת כותבת מה לעשות איתו (או שולחת בלי טקסט, והבוט מציע)
+  const attach = async (file: File) => {
+    setAttBusy(true)
     try {
-      const drafts = await extractMany(file, app.cats.names)
-      set(drafts.length ? { shot: { url, busy: false, drafts } } : { shot: undefined, error: true, text: 'לא מצאתי אירועים בתמונה.\nאפשר לנסות תמונה חדה יותר.' })
+      setAtt(await prepareAttachment(file))
+      box.current?.focus()
     } catch (e) {
-      set({ shot: undefined, error: true, text: e instanceof Error ? e.message : 'קריאת התמונה נכשלה' })
+      app.toast(e instanceof Error ? e.message : 'צירוף הקובץ נכשל')
+    } finally {
+      setAttBusy(false)
     }
   }
-  const imageOf = (files?: FileList | null) => Array.from(files ?? []).find((f) => f.type.startsWith('image/'))
+  const fileOf = (files?: FileList | null) => Array.from(files ?? [])[0]
 
   const persist = async (next: Contact[]) => {
     setContacts(next)
     try { await saveContacts(next) } catch { app.toast('שמירת איש הקשר נכשלה') }
   }
-  // שומר או מעדכן איש קשר לפי שם
-  const remember = (c: Contact) => {
-    if (!c.name.trim()) return
-    const i = contacts.findIndex((x) => x.name === c.name)
-    persist(i < 0 ? [...contacts, c] : contacts.map((x, k) => (k === i ? { ...x, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v)) } : x)))
+  // שומר או מעדכן אנשי קשר לפי שם, כמה יחד בשמירה אחת. שדה ריק לא מוחק ערך קיים
+  const rememberAll = (list: Contact[]) => {
+    let next = contacts
+    for (const c of list) {
+      if (!c.name.trim()) continue
+      const i = next.findIndex((x) => x.name === c.name)
+      next = i < 0 ? [...next, c] : next.map((x, k) => (k === i ? { ...x, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v)) } : x))
+    }
+    if (next !== contacts) persist(next)
   }
+  const remember = (c: Contact) => rememberAll([c])
 
-  const fresh = () => { kept = [HELLO]; setMsgsState(kept); setCmd(''); box.current?.focus() }
+  const fresh = () => { kept = [HELLO]; setMsgsState(kept); setCmd(''); setAtt(null); box.current?.focus() }
 
   return (
     <div
       className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-3 sm:px-6"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
-        const f = imageOf(e.dataTransfer.files)
-        if (f) { e.preventDefault(); readShot(f) }
+        const f = fileOf(e.dataTransfer.files)
+        if (f) { e.preventDefault(); attach(f) }
       }}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 py-3">
@@ -143,7 +152,8 @@ export default function Work() {
           {msgs.map((m, i) => m.role === 'me' ? (
             <li key={m.id} className="flex justify-end">
               <div className="max-w-[80%] rounded-2xl rounded-bl-sm bg-navy px-4 py-2.5 text-lg text-white shadow-btn">
-                {m.image && <img src={m.image} alt="התמונה שנשלחה" className="max-h-40 rounded-lg" />}
+                {m.att?.preview && <img src={m.att.preview} alt={m.att.name} className="mb-1 max-h-40 rounded-lg" />}
+                {m.att && !m.att.preview && <p className="m-0 mb-1 flex items-center gap-1.5 text-base opacity-90"><Icon name="paperclip" size={16} />{m.att.name}</p>}
                 {m.text && <p className="m-0 whitespace-pre-wrap break-words">{m.text}</p>}
               </div>
             </li>
@@ -167,10 +177,9 @@ export default function Work() {
                     </div>
                   </div>
                 )}
-                {m.shot && <Shot shot={m.shot} />}
                 {(m.actions ?? []).some((a) => a.type !== 'none') && (
                   <div className="mt-2.5 grid w-full gap-3 sm:w-[560px] sm:max-w-full">
-                    {m.actions!.filter((a) => a.type !== 'none').map((a, k) => <Action key={k} a={a} contacts={contacts} remember={remember} />)}
+                    <Actions list={m.actions!} contacts={contacts} remember={remember} rememberAll={rememberAll} />
                   </div>
                 )}
                 {/* תשובות מוצעות לשאלה האחרונה: לחיצה שולחת */}
@@ -202,6 +211,15 @@ export default function Work() {
             הבוט מחכה לתשובה שלך. כותבים אותה כאן:
           </p>
         )}
+        {(att || attBusy) && (
+          <div className="mb-2 flex items-center gap-3 rounded-lg bg-soft px-3 py-2" aria-live="polite">
+            {att?.preview ? <img src={att.preview} alt="" className="h-12 w-12 rounded-md object-cover" /> : <span className="flex h-12 w-12 items-center justify-center rounded-md bg-white text-navy"><Icon name={attBusy ? 'refresh' : 'file'} size={20} /></span>}
+            <p className="m-0 min-w-0 flex-1 truncate">
+              {attBusy ? 'מכין את הקובץ...' : <><b>{att!.name}</b><span className="block text-sm text-mute">כתבי מה לעשות איתו, או שלחי כך והבוט יציע</span></>}
+            </p>
+            {att && <IconButton name="x" label="הסרת הקובץ" size={18} className="!h-9 !w-9" onClick={() => setAtt(null)} />}
+          </div>
+        )}
         <div className={`flex items-end gap-2 rounded-xl bg-white p-2 transition-shadow ${asking ? 'shadow-[0_0_0_3px_#F0B26B,0_2px_8px_rgba(26,43,74,.08)]' : 'shadow-[0_0_0_2px_#1A2B4A,0_2px_8px_rgba(26,43,74,.08)]'}`}>
           <textarea
             ref={box}
@@ -209,12 +227,12 @@ export default function Work() {
             autoFocus
             className="min-h-11 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-lg text-ink outline-none placeholder:text-mute"
             value={cmd}
-            placeholder={asking ? 'התשובה שלך...' : msgs.length > 1 ? 'מה עוד לעשות?' : 'מה לעשות?'}
+            placeholder={att ? 'מה לעשות עם הקובץ? למשל: לשמור את אנשי הקשר' : asking ? 'התשובה שלך...' : msgs.length > 1 ? 'מה עוד לעשות?' : 'מה לעשות?'}
             aria-label={asking ? 'התשובה שלך לבוט' : 'הודעה לבוט'}
             onChange={(e) => setCmd(e.target.value)}
             onPaste={(e) => {
-              const f = imageOf(e.clipboardData.files)
-              if (f) { e.preventDefault(); readShot(f) }
+              const f = fileOf(e.clipboardData.files)
+              if (f) { e.preventDefault(); attach(f) }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(cmd) }
@@ -223,15 +241,15 @@ export default function Work() {
           {speech.supported && (
             <IconButton name={speech.listening ? 'stop' : 'mic'} label={speech.listening ? 'עצירת הקלטה' : 'הקלטה ותמלול'} tone={speech.listening ? 'danger' : 'plain'} size={20} className={`!h-11 !w-11 ${speech.listening ? 'bg-[#FBECEA]' : 'bg-soft'}`} onClick={speech.toggle} />
           )}
-          <IconButton name="upload" label="צירוף תמונה, למשל צילום מסך של יומן" size={20} className="!h-11 !w-11 bg-soft" onClick={() => picker.current?.click()} />
-          <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) readShot(f); e.target.value = '' }} />
-          <button type="button" className="btn btn-primary !min-h-11 shrink-0 !px-4" disabled={!cmd.trim() || busy} onClick={() => send(cmd)}>
+          <IconButton name="paperclip" label="צירוף מסמך: תמונה, PDF או קובץ טקסט" size={20} className="!h-11 !w-11 bg-soft" onClick={() => picker.current?.click()} />
+          <input ref={picker} type="file" accept={ACCEPT} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) attach(f); e.target.value = '' }} />
+          <button type="button" className="btn btn-primary !min-h-11 shrink-0 !px-4" disabled={(!cmd.trim() && !att) || busy || attBusy} onClick={() => send(cmd)}>
             <Icon name="send" size={18} />
             <span className="hidden sm:inline">{busy ? 'מכין...' : 'שליחה'}</span>
           </button>
         </div>
         <p className="m-0 mt-1.5 text-sm text-mute">
-          {speech.listening ? <span className="text-bad">מקליטה, דברי עכשיו. {speech.interim}</span> : speech.error ? <span className="text-bad">{speech.error}</span> : <>Enter שולח. Shift+Enter יורד שורה. אפשר להדביק או לגרור לכאן תמונה.</>}
+          {speech.listening ? <span className="text-bad">מקליטה, דברי עכשיו. {speech.interim}</span> : speech.error ? <span className="text-bad">{speech.error}</span> : <>Enter שולח. Shift+Enter יורד שורה. אפשר להדביק או לגרור לכאן תמונה, PDF או מייל שמור.</>}
         </p>
       </div>
     </div>
@@ -243,13 +261,12 @@ function BotFace() {
   return <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-navy text-white" aria-label="הבוט"><Icon name="spark" size={18} /></span>
 }
 
-// תוצאת קריאת תמונה: כל אירוע בכרטיס משלו, עם הוספה בודדת או הוספת הכול ליומן
-function Shot({ shot }: { shot: ShotState }) {
+// כמה אירועים בתשובה אחת (למשל מצילום יומן): כל אירוע בשורה משלו, עם הוספה בודדת או הוספת הכול
+function EventsBatch({ drafts }: { drafts: EventDraft[] }) {
   const app = useApp()
-  const [items, setItems] = useState<EventDraft[]>([])
+  const [items, setItems] = useState<EventDraft[]>(drafts)
   const [added, setAdded] = useState<Set<number>>(new Set())
   const [failed, setFailed] = useState(false)
-  useEffect(() => { setItems(shot.drafts); setAdded(new Set()) }, [shot.drafts])
 
   const patch = (i: number, p: Partial<EventDraft>) => setItems((l) => l.map((d, k) => (k === i ? { ...d, ...p } : d)))
   const ready = (d: EventDraft) => !!d.event_date && !!d.title.trim()
@@ -275,15 +292,9 @@ function Shot({ shot }: { shot: ShotState }) {
   const pending = items.filter((d, i) => !added.has(i) && ready(d) && !inCal(d)).length
 
   return (
-    <section className="w-full sm:w-[560px] sm:max-w-full" aria-label="אירועים מהתמונה">
-      <Frame icon="calendar" title="אירועים שנקראו מהתמונה">
-        <div className="flex items-start gap-3">
-          <img src={shot.url} alt="התמונה שהודבקה" className="h-20 w-28 shrink-0 rounded-lg bg-soft object-cover" />
-          <p className="min-w-0 flex-1 text-lg font-semibold">
-            {shot.busy ? 'קורא את התמונה...' : items.length ? `נמצאו ${items.length} אירועים. בדקי ואשרי לפני ההוספה.` : 'לא נמצאו אירועים'}
-          </p>
-        </div>
-        {shot.busy && <div className="skeleton mt-4 h-24" aria-busy="true" />}
+    <section className="w-full" aria-label="אירועים להוספה">
+      <Frame icon="calendar" title={`${items.length} אירועים להוספה ליומן`}>
+        <p className="text-lg font-semibold">בדקי ואשרי לפני ההוספה.</p>
         <ul className="m-0 mt-4 grid list-none gap-3 p-0">
           {items.map((d, i) => (
             <li key={i} className={`rounded-lg bg-soft/70 p-3 ${added.has(i) || inCal(d) ? 'opacity-60' : ''}`}>
@@ -322,6 +333,22 @@ function Frame({ icon, title, children }: { icon: Parameters<typeof Icon>[0]['na
   )
 }
 
+// הפעולות של תשובה אחת. שני אירועים או יותר מוצגים יחד עם "הוספת הכול", וכך גם אנשי קשר
+function Actions({ list, contacts, remember, rememberAll }: { list: WorkAction[]; contacts: Contact[]; remember: (c: Contact) => void; rememberAll: (l: Contact[]) => void }) {
+  const app = useApp()
+  const events = list.filter((a): a is Extract<WorkAction, { type: 'event' }> => a.type === 'event')
+  const people = list.filter((a): a is Extract<WorkAction, { type: 'contact' }> => a.type === 'contact')
+  const rest = list.filter((a) => a.type !== 'none' && !(events.length > 1 && a.type === 'event') && !(people.length > 1 && a.type === 'contact'))
+  const slotOf = (n: string | null) => SLOTS.find((s) => app.cats.names[s.key].trim() && app.cats.names[s.key].trim() === n)?.key ?? null
+  return (
+    <>
+      {people.length > 1 && <ContactsBatch list={people} contacts={contacts} rememberAll={rememberAll} />}
+      {events.length > 1 && <EventsBatch drafts={events.map((e) => ({ ...emptyDraft(), title: e.title, event_date: e.event_date, event_time: e.event_time, location: e.location, people: e.people, description: e.description, category: slotOf(e.category_name) }))} />}
+      {rest.map((a, k) => <Action key={k} a={a} contacts={contacts} remember={remember} />)}
+    </>
+  )
+}
+
 function Action({ a, contacts, remember }: { a: WorkAction; contacts: Contact[]; remember: (c: Contact) => void }) {
   switch (a.type) {
     case 'email': return <EmailCard a={a} contacts={contacts} remember={remember} />
@@ -329,8 +356,103 @@ function Action({ a, contacts, remember }: { a: WorkAction; contacts: Contact[];
     case 'task': return <TaskAction a={a} />
     case 'whatsapp': return <WhatsappCard a={a} remember={remember} />
     case 'contact': return <ContactAction a={a} contacts={contacts} remember={remember} />
+    case 'dna': return <DnaCard a={a} />
+    case 'note': return <NoteCard title={a.title} body={a.body} icon="note" heading="פתק לשמירה" />
     default: return null
   }
+}
+
+// כמה אנשי קשר מתוך מסמך: שורה לכל אחד, עריכה, ושמירת כולם בלחיצה אחת
+function ContactsBatch({ list, contacts, rememberAll }: { list: Extract<WorkAction, { type: 'contact' }>[]; contacts: Contact[]; rememberAll: (l: Contact[]) => void }) {
+  const app = useApp()
+  const [rows, setRows] = useState<Contact[]>(list.map((c) => ({ name: c.name, email: c.email, phone: c.phone })))
+  const [pick, setPick] = useState<boolean[]>(list.map(() => true))
+  const [done, setDone] = useState(false)
+  const set = (i: number, p: Partial<Contact>) => setRows((l) => l.map((c, k) => (k === i ? { ...c, ...p } : c)))
+  const valid = (c: Contact) => !!c.name.trim() && (!c.email.trim() || EMAIL.test(c.email.trim()))
+  const chosen = rows.filter((c, i) => pick[i] && valid(c))
+  return (
+    <Frame icon="users" title={`${rows.length} אנשי קשר מהמסמך`}>
+      <ul className="m-0 grid list-none gap-2 p-0">
+        {rows.map((c, i) => (
+          <li key={i} className={`flex items-start gap-2 rounded-lg bg-soft/70 p-2 ${pick[i] ? '' : 'opacity-50'}`}>
+            <input type="checkbox" className="mt-3 h-5 w-5 shrink-0 accent-[#1A2B4A]" checked={pick[i]} disabled={done} aria-label={`לשמור את ${c.name}`} onChange={(e) => setPick((l) => l.map((v, k) => (k === i ? e.target.checked : v)))} />
+            <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_1.7fr_1fr]">
+              <input className="field font-semibold" aria-label="שם" value={c.name} disabled={done} onChange={(e) => set(i, { name: e.target.value })} />
+              <input className={`field num ${valid(c) ? '' : 'invalid'}`} dir="ltr" aria-label="מייל" placeholder="מייל" value={c.email} disabled={done} onChange={(e) => set(i, { email: e.target.value })} />
+              <input className="field num" dir="ltr" aria-label="טלפון" placeholder="טלפון" value={c.phone} disabled={done} onChange={(e) => set(i, { phone: e.target.value })} />
+            </div>
+            {contacts.some((x) => x.name === c.name.trim()) && <span className="mt-3 shrink-0 text-sm text-mute">קיים</span>}
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn btn-primary mt-4" disabled={done || !chosen.length} onClick={() => { rememberAll(chosen.map((c) => ({ name: c.name.trim(), email: c.email.trim(), phone: c.phone.trim() }))); setDone(true); app.toast(`${chosen.length} נשמרו באנשי הקשר`) }}>
+        <Icon name={done ? 'check' : 'plus'} size={16} />
+        {done ? 'נשמרו' : `שמירת ${chosen.length} באנשי הקשר`}
+      </button>
+    </Frame>
+  )
+}
+
+// DNA עיצובי מתמונה: פלטה, גופנים, קומפוזיציה ועקרונות, כפורמט שאפשר להעתיק לפרומפט או לשמור
+function DnaCard({ a }: { a: Extract<WorkAction, { type: 'dna' }> }) {
+  const format = [
+    `DNA עיצובי: ${a.title}`,
+    a.mood && `אווירה: ${a.mood}`,
+    a.palette.length ? `פלטה: ${a.palette.map((p) => `${p.hex} (${p.role})`).join(', ')}` : '',
+    a.fonts.length ? `טיפוגרפיה: ${a.fonts.join('; ')}` : '',
+    a.composition && `קומפוזיציה: ${a.composition}`,
+    ...a.principles.map((p, i) => `${i + 1}. ${p}`),
+  ].filter(Boolean).join('\n')
+  return (
+    <NoteCard title={`DNA עיצובי: ${a.title}`} body={format} icon="diamond" heading="DNA עיצובי">
+      {a.palette.length > 0 && (
+        <ul className="m-0 mb-3 flex list-none flex-wrap gap-2 p-0" aria-label="פלטת הצבעים">
+          {a.palette.map((p) => (
+            <li key={p.hex} className="w-20 text-center">
+              <span className="block h-12 rounded-md shadow-btn" style={{ background: p.hex }} />
+              <span className="num mt-1 block text-sm" dir="ltr">{p.hex}</span>
+              <span className="block text-xs text-mute">{p.role}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {a.mood && <p className="mb-2 text-lg font-semibold">{a.mood}</p>}
+    </NoteCard>
+  )
+}
+
+// מידע לשמירה: מוצג, ניתן לעריכה, מועתק, או נשמר כמשימה עם הטקסט המלא בהערה
+function NoteCard({ title, body, icon, heading, children }: { title: string; body: string; icon: Parameters<typeof Icon>[0]['name']; heading: string; children?: React.ReactNode }) {
+  const app = useApp()
+  const [text, setText] = useState(body)
+  const [done, setDone] = useState(false)
+  const save = async () => {
+    try {
+      const t = await createTask(title.slice(0, 200))
+      await updateTask(t.id, { note: text.slice(0, 2000) })
+      setDone(true)
+      app.toast('נשמר במשימות, עם הפרטים בהערה')
+    } catch {
+      app.toast('השמירה נכשלה')
+    }
+  }
+  return (
+    <Frame icon={icon} title={heading}>
+      {children}
+      <textarea rows={Math.min(10, text.split('\n').length + 1)} className="field resize-y" aria-label={heading} value={text} onChange={(e) => setText(e.target.value)} disabled={done} />
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button type="button" className="btn btn-primary" disabled={done} onClick={save}>
+          <Icon name={done ? 'check' : 'plus'} size={16} />
+          {done ? 'נשמר' : 'שמירה במשימות'}
+        </button>
+        <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(text).then(() => app.toast('הועתק'))}>
+          <Icon name="copy" size={16} />
+          העתקה
+        </button>
+      </div>
+    </Frame>
+  )
 }
 
 function EmailCard({ a, contacts, remember }: { a: Extract<WorkAction, { type: 'email' }>; contacts: Contact[]; remember: (c: Contact) => void }) {
@@ -458,7 +580,7 @@ function ContactAction({ a, contacts, remember }: { a: Extract<WorkAction, { typ
   const ok = !!c.name.trim() && (!c.email.trim() || EMAIL.test(c.email.trim()))
   return (
     <Frame icon="users" title="איש קשר לשמירה">
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-[1fr_1.7fr_1fr]">
         <input className="field font-semibold" aria-label="שם" placeholder="שם" value={c.name} disabled={done} onChange={(e) => setC({ ...c, name: e.target.value })} />
         <input className={`field num ${ok ? '' : 'invalid'}`} dir="ltr" aria-label="מייל" placeholder="מייל" value={c.email} disabled={done} onChange={(e) => setC({ ...c, email: e.target.value })} />
         <input className="field num" dir="ltr" aria-label="טלפון" placeholder="טלפון" value={c.phone} disabled={done} onChange={(e) => setC({ ...c, phone: e.target.value })} />
