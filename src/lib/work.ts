@@ -15,6 +15,7 @@ export type WorkAction =
   | { type: 'contact'; name: string; email: string; phone: string }
   | { type: 'dna'; title: string; palette: { hex: string; role: string }[]; fonts: string[]; composition: string; mood: string; principles: string[] }
   | { type: 'note'; title: string; body: string }
+  | { type: 'doc'; title: string; body: string; format: 'docx' | 'pdf' }
   | { type: 'none'; message: string }
 
 // תור בשיחה, כפי שהוא נשלח לשרת כהקשר

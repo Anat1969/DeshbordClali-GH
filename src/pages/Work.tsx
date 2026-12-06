@@ -7,6 +7,7 @@ import { SLOTS } from '../lib/categories'
 import { createTask, updateTask } from '../lib/tasks'
 import { getContacts, gmailUrl, interpret, saveContacts, whatsappUrl, type Contact, type Turn, type WorkAction } from '../lib/work'
 import { ACCEPT, prepareAttachment, type Attachment } from '../lib/attach'
+import { downloadDocx, fileName, printPdf } from '../lib/docfile'
 import { GUIDE } from '../lib/guide'
 import { emptyDraft, type EventDraft } from '../types'
 
@@ -24,10 +25,11 @@ let seq = 1
 const EXAMPLES = GUIDE['/work'].items.filter((i) => i.ask).slice(0, 5)
 
 const isAsk = (m: Msg | undefined) => !!m && m.role === 'bot' && !m.error && (m.actions ?? []).some((a) => a.type === 'none')
-// מה נשלח לשרת כהקשר: הטקסט של כל תור, וסיכום קצר של מה שהבוט הכין
+// מה נשלח לשרת כהקשר: הטקסט של כל תור, ומה שהבוט הכין. פתק, מסמך ומייל נשלחים עם הטקסט המלא,
+// כדי שבקשה כמו "תהפוך את הפתק למסמך" תעבוד על הטקסט עצמו ולא רק על הכותרת
 const toTurn = (m: Msg): Turn => {
   if (m.role === 'me') return { role: 'me', text: [m.text, m.att ? `(צירפתי קובץ: ${m.att.name})` : ''].filter(Boolean).join(' ') }
-  const made = (m.actions ?? []).filter((a) => a.type !== 'none').map((a) => (a.type === 'email' ? `מייל ל${a.to_name}` : a.type === 'whatsapp' ? `ווצאפ ל${a.to_name}` : a.type === 'event' ? `אירוע: ${a.title} ב-${a.event_date}` : a.type === 'task' ? `משימה: ${a.text}` : a.type === 'contact' ? `איש קשר: ${a.name}` : a.type === 'dna' ? `DNA עיצובי: ${a.title}` : a.type === 'note' ? `פתק: ${a.title}` : ''))
+  const made = (m.actions ?? []).filter((a) => a.type !== 'none').map((a) => (a.type === 'email' ? `מייל ל${a.to_name}: ${a.subject}\n${a.body}` : a.type === 'whatsapp' ? `ווצאפ ל${a.to_name}` : a.type === 'event' ? `אירוע: ${a.title} ב-${a.event_date}` : a.type === 'task' ? `משימה: ${a.text}` : a.type === 'contact' ? `איש קשר: ${a.name}` : a.type === 'dna' ? `DNA עיצובי: ${a.title}` : a.type === 'note' ? `פתק: ${a.title}\n${a.body}` : a.type === 'doc' ? `מסמך ${a.format === 'pdf' ? 'PDF' : 'Word'}: ${a.title}\n${a.body}` : ''))
   return { role: 'bot', text: [m.text, made.length ? `[הכנתי: ${made.join('; ')}]` : ''].filter(Boolean).join(' ') }
 }
 
@@ -358,6 +360,7 @@ function Action({ a, contacts, remember }: { a: WorkAction; contacts: Contact[];
     case 'contact': return <ContactAction a={a} contacts={contacts} remember={remember} />
     case 'dna': return <DnaCard a={a} />
     case 'note': return <NoteCard title={a.title} body={a.body} icon="note" heading="פתק לשמירה" />
+    case 'doc': return <NoteCard title={a.title} body={a.body} icon="file" heading="מסמך להורדה" doc={a.format} />
     default: return null
   }
 }
@@ -422,14 +425,16 @@ function DnaCard({ a }: { a: Extract<WorkAction, { type: 'dna' }> }) {
   )
 }
 
-// מידע לשמירה: מוצג, ניתן לעריכה, מועתק, או נשמר כמשימה עם הטקסט המלא בהערה
-function NoteCard({ title, body, icon, heading, children }: { title: string; body: string; icon: Parameters<typeof Icon>[0]['name']; heading: string; children?: React.ReactNode }) {
+// מידע לשמירה: מוצג, ניתן לעריכה, מועתק, נשמר כמשימה, או יורד כמסמך Word או PDF לצירוף.
+// doc: הבוט הכין מסמך לבקשתה, ולכן ההורדה היא הכפתור הראשי והכותרת ניתנת לעריכה (היא שם הקובץ)
+function NoteCard({ title, body, icon, heading, doc, children }: { title: string; body: string; icon: Parameters<typeof Icon>[0]['name']; heading: string; doc?: 'docx' | 'pdf'; children?: React.ReactNode }) {
   const app = useApp()
+  const [name, setName] = useState(title)
   const [text, setText] = useState(body)
   const [done, setDone] = useState(false)
   const save = async () => {
     try {
-      const t = await createTask(title.slice(0, 200))
+      const t = await createTask(name.slice(0, 200))
       await updateTask(t.id, { note: text.slice(0, 2000) })
       setDone(true)
       app.toast('נשמר במשימות, עם הפרטים בהערה')
@@ -437,19 +442,39 @@ function NoteCard({ title, body, icon, heading, children }: { title: string; bod
       app.toast('השמירה נכשלה')
     }
   }
+  const word = () => { downloadDocx(name, text); app.toast(`ירד הקובץ ${fileName(name)}.docx`) }
+  const pdf = () => { if (!printPdf(name, text)) app.toast('הדפדפן חסם את החלון. אפשרי חלונות קופצים לאתר ונסי שוב'); else app.toast('בחלון ההדפסה בוחרים "שמירה כ-PDF"') }
+  const first = doc === 'pdf' ? 'pdf' : 'docx'
+  const dl = (kind: 'docx' | 'pdf', primary: boolean) => (
+    <button key={kind} type="button" className={`btn ${primary ? 'btn-primary' : ''}`} onClick={kind === 'docx' ? word : pdf}>
+      <Icon name="file" size={16} />
+      {kind === 'docx' ? 'הורדה כ-Word' : 'שמירה כ-PDF'}
+    </button>
+  )
   return (
     <Frame icon={icon} title={heading}>
       {children}
-      <textarea rows={Math.min(10, text.split('\n').length + 1)} className="field resize-y" aria-label={heading} value={text} onChange={(e) => setText(e.target.value)} disabled={done} />
+      {doc && <input className="field mb-3 font-semibold" aria-label="כותרת המסמך ושם הקובץ" value={name} onChange={(e) => setName(e.target.value)} />}
+      <textarea rows={Math.min(doc ? 14 : 10, text.split('\n').length + 1)} className="field resize-y" aria-label={heading} value={text} onChange={(e) => setText(e.target.value)} disabled={done} />
       <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" className="btn btn-primary" disabled={done} onClick={save}>
-          <Icon name={done ? 'check' : 'plus'} size={16} />
-          {done ? 'נשמר' : 'שמירה במשימות'}
-        </button>
+        {doc && [dl(first, true), dl(first === 'docx' ? 'pdf' : 'docx', false)]}
+        {!doc && (
+          <button type="button" className="btn btn-primary" disabled={done} onClick={save}>
+            <Icon name={done ? 'check' : 'plus'} size={16} />
+            {done ? 'נשמר' : 'שמירה במשימות'}
+          </button>
+        )}
+        {!doc && [dl('docx', false), dl('pdf', false)]}
         <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(text).then(() => app.toast('הועתק'))}>
           <Icon name="copy" size={16} />
           העתקה
         </button>
+        {doc && (
+          <button type="button" className="btn" disabled={done} onClick={save}>
+            <Icon name={done ? 'check' : 'plus'} size={16} />
+            {done ? 'נשמר' : 'שמירה במשימות'}
+          </button>
+        )}
       </div>
     </Frame>
   )
