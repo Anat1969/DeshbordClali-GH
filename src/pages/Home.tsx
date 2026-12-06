@@ -4,7 +4,7 @@ import TimeGrid from '../components/TimeGrid'
 import EventModal from '../components/EventModal'
 import UploadZone from '../components/UploadZone'
 import { IconButton } from '../components/Icon'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../lib/ctx'
 import { VIEW_STEP, addDays, daysUntil, formatLong, formatShort, formatTime, relativeDays, todayIso, type ViewMode } from '../lib/dateUtils'
 import { milestoneMap } from '../lib/projects'
@@ -13,6 +13,7 @@ import type { CalEvent } from '../types'
 // הבית: כותרת עם המסקנה, לוח חודשי, ומימין פאנל של היום שנבחר והעלאה
 export default function Home({ uploading, step }: { uploading: boolean; step: string }) {
   const app = useApp()
+  const navigate = useNavigate()
   const { events, loading, error, flashId, reload } = app.ev
   // העוגן הוא מרכז החלון. ברירת מחדל: היום
   const [anchor, setAnchor] = useState(todayIso())
@@ -98,6 +99,7 @@ export default function Home({ uploading, step }: { uploading: boolean; step: st
               onAdd={(iso, time) => (setSelected(iso), app.newManual(iso, time))}
               onMode={setMode}
               onSelect={setSelected}
+              onOpenDay={(iso) => navigate(`/day?d=${iso}`)}
               onPrev={() => go(-1)}
               onNext={() => go(1)}
               onToday={toToday}

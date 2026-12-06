@@ -7,7 +7,7 @@ import { SLOTS } from '../lib/categories'
 import { createTask, updateTask } from '../lib/tasks'
 import { getContacts, gmailUrl, interpret, saveContacts, whatsappUrl, type Contact, type Turn, type WorkAction } from '../lib/work'
 import { ACCEPT, prepareAttachment, type Attachment } from '../lib/attach'
-import { downloadDocx, fileName, printPdf } from '../lib/docfile'
+import { docxBlob, downloadDocx, fileName, printPdf } from '../lib/docfile'
 import { GUIDE } from '../lib/guide'
 import { emptyDraft, type EventDraft } from '../types'
 
@@ -445,6 +445,17 @@ function NoteCard({ title, body, icon, heading, doc, children }: { title: string
   const word = () => { downloadDocx(name, text); app.toast(`ירד הקובץ ${fileName(name)}.docx`) }
   const pdf = () => { if (!printPdf(name, text)) app.toast('הדפדפן חסם את החלון. אפשרי חלונות קופצים לאתר ונסי שוב'); else app.toast('בחלון ההדפסה בוחרים "שמירה כ-PDF"') }
   const first = doc === 'pdf' ? 'pdf' : 'docx'
+  // שליחה במייל עם הקובץ מצורף: בנייד ובדפדפן שתומך, חלון השיתוף של המכשיר (Gmail, ווצאפ) עם קובץ ה-Word.
+  // בלי תמיכה: הקובץ יורד, ו-Gmail נפתח עם הנושא, ונשאר לגרור אליו את הקובץ
+  const mail = async () => {
+    const file = new File([docxBlob(name, text)], `${fileName(name)}.docx`, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: fileName(name), text: fileName(name) }); return } catch (e) { if ((e as Error).name === 'AbortError') return }
+    }
+    downloadDocx(name, text)
+    window.open(gmailUrl('', fileName(name), 'שלום,\n\nמצורף המסמך.\n\nענת'), '_blank', 'noopener')
+    app.toast('הקובץ ירד. גררי אותו לחלון המייל שנפתח')
+  }
   const dl = (kind: 'docx' | 'pdf', primary: boolean) => (
     <button key={kind} type="button" className={`btn ${primary ? 'btn-primary' : ''}`} onClick={kind === 'docx' ? word : pdf}>
       <Icon name="file" size={16} />
@@ -458,6 +469,12 @@ function NoteCard({ title, body, icon, heading, doc, children }: { title: string
       <textarea rows={Math.min(doc ? 14 : 10, text.split('\n').length + 1)} className="field resize-y" aria-label={heading} value={text} onChange={(e) => setText(e.target.value)} disabled={done} />
       <div className="mt-4 flex flex-wrap gap-3">
         {doc && [dl(first, true), dl(first === 'docx' ? 'pdf' : 'docx', false)]}
+        {doc && (
+          <button type="button" className="btn" onClick={mail}>
+            <Icon name="mail" size={16} />
+            שליחה במייל עם הקובץ
+          </button>
+        )}
         {!doc && (
           <button type="button" className="btn btn-primary" disabled={done} onClick={save}>
             <Icon name={done ? 'check' : 'plus'} size={16} />

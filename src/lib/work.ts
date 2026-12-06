@@ -91,3 +91,13 @@ export function whatsappUrl(phone: string, text: string): string | null {
   const n = normalizePhone(phone)
   return n ? `https://wa.me/${n.replace('+', '')}?text=${encodeURIComponent(text)}` : null
 }
+
+// הכנה ממוקדת לשורה בדף "היום": טיוטת תשובה למייל, או הכנה לפגישה. Haiku בשרת, הנחיה קצרה
+export interface PrepItem { title: string; date?: string; time?: string | null; location?: string | null; people?: string[]; details?: string | null }
+export interface MailDraft { to_name: string; to_email: string; subject: string; body: string }
+export async function prepMeeting(item: PrepItem): Promise<string> {
+  return (await api<{ text: string }>('prepare', { mode: 'prep', item }, FN)).text
+}
+export async function draftReply(item: PrepItem): Promise<MailDraft> {
+  return (await api<{ email: MailDraft }>('prepare', { mode: 'reply', item }, FN)).email
+}

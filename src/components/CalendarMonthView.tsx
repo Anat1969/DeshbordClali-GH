@@ -6,7 +6,7 @@ import Icon, { IconButton } from './Icon'
 import type { MilestoneMark } from '../lib/projects'
 import { SLOTS, slotOf } from '../lib/categories'
 import {
-  HE_DAYS_FULL, HE_DAYS_SHORT, HE_MONTHS, VIEW_LABEL, formatRange, formatShort, parseIso, todayIso, weekdayOf, windowDays,
+  HE_DAYS_FULL, HE_DAYS_SHORT, addDays as addDaysIso, HE_MONTHS, VIEW_LABEL, formatRange, formatShort, parseIso, todayIso, weekdayOf, windowDays,
   type ViewMode,
 } from '../lib/dateUtils'
 
@@ -20,6 +20,8 @@ interface Props {
   milestones: Map<string, MilestoneMark[]>
   onMode: (m: ViewMode) => void
   onSelect: (iso: string) => void
+  // פתיחת יום שלם (ענת, 06.12.2026: "אם אני לוחצת על יום בשבוע, נפתח אותו היום")
+  onOpenDay?: (iso: string) => void
   onAdd: (iso: string, time?: string) => void
   onPrev: () => void
   onNext: () => void
@@ -34,7 +36,7 @@ const MONTH_LINE = '#1A2B4A' // גבול חודש
 const WEEKEND_BG = '#ECEEF1' // שישי ושבת
 
 // לוח מתגלגל: יום, שבוע, חודש, חודשיים או שלושה חודשים, תמיד כשהעוגן ("היום") במרכז החלון
-export default function CalendarMonthView({ mode, anchor, events, selected, flashId, nextId, milestones, onMode, onSelect, onAdd, onPrev, onNext, onToday, onOpenEvent }: Props) {
+export default function CalendarMonthView({ mode, anchor, events, selected, flashId, nextId, milestones, onMode, onSelect, onOpenDay, onAdd, onPrev, onNext, onToday, onOpenEvent }: Props) {
   const days = useMemo(() => windowDays(anchor, mode), [anchor, mode])
   const byDate = useMemo(() => {
     const m = new Map<string, CalEvent[]>()
@@ -100,7 +102,8 @@ export default function CalendarMonthView({ mode, anchor, events, selected, flas
         className={`group flex min-h-12 min-w-0 cursor-pointer flex-col p-1.5 transition-colors ${big ? 'rounded-lg border sm:p-2.5' : ''}`}
       >
         <div className={`flex gap-1 ${big ? 'items-start justify-between' : 'flex-col items-center sm:flex-row sm:items-start sm:justify-between'}`}>
-          <span className={`num text-sm ${big ? 'text-base sm:text-lg' : ''} ${isToday ? 'text-base font-semibold sm:text-lg' : iso < today && !isSel ? 'text-mute' : ''}`}>{label}</span>
+          <button type="button" title="פתיחת היום" aria-label={`פתיחת ${formatShort(iso)}`} onClick={(e) => { if (onOpenDay) { e.stopPropagation(); onOpenDay(iso) } }}
+            className={`num rounded px-0.5 text-sm hover:bg-[#E8ECF4] hover:underline ${big ? 'text-base sm:text-lg' : ''} ${isToday ? 'text-base font-semibold sm:text-lg' : iso < today && !isSel ? 'text-mute' : ''}`}>{label}</button>
           <span className="flex items-center gap-0.5">
             {marks.length > 0 && <Icon name="diamond" size={iconSize} style={{ color: '#1A2B4A' }} />}
             {slotsHere.map((sl) => (
@@ -193,7 +196,7 @@ export default function CalendarMonthView({ mode, anchor, events, selected, flas
         {mode !== 'day' && (
           <div role="row" className={`grid-cols-7 pb-1.5 text-center ${mode === 'week' ? 'hidden' : 'grid'}`}>
             {heads.map((dow, i) => (
-              <div key={i} role="columnheader" className={`text-base font-semibold ${dow === todayDow ? 'text-ink' : dow === 5 || dow === 6 ? 'text-mute' : 'text-ink'}`}>
+              <div key={i} role="columnheader" title="פתיחת היום הזה בשבוע שנבחר" onClick={() => onOpenDay?.(addDaysIso(selected, dow - weekdayOf(selected)))} className={`cursor-pointer rounded hover:bg-soft text-base font-semibold ${dow === todayDow ? 'text-ink' : dow === 5 || dow === 6 ? 'text-mute' : 'text-ink'}`}>
                 <span className="sm:hidden">{HE_DAYS_SHORT[dow]}</span>
                 <span className="hidden sm:inline">{HE_DAYS_FULL[dow]}</span>
                 {dow === todayDow && <span className="block h-1 rounded bg-[#111111]" aria-hidden="true" />}
@@ -205,7 +208,7 @@ export default function CalendarMonthView({ mode, anchor, events, selected, flas
         {/* מחשב: רשת שעות ליום ולשבוע */}
         {(mode === 'day' || mode === 'week') && (
           <div className={`min-h-0 flex-1 ${mode === 'day' ? 'flex' : 'hidden sm:flex'}`}>
-            <TimeGrid single={mode === 'day'} days={days} events={events} milestones={milestones} selected={selected} nextId={nextId} flashId={flashId} onSelect={onSelect} onAdd={onAdd} onOpenEvent={onOpenEvent} />
+            <TimeGrid single={mode === 'day'} days={days} events={events} milestones={milestones} selected={selected} nextId={nextId} flashId={flashId} onSelect={mode === 'day' ? onSelect : onOpenDay ?? onSelect} onAdd={onAdd} onOpenEvent={onOpenEvent} />
           </div>
         )}
 
