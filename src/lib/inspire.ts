@@ -4,7 +4,7 @@ import { api } from './api'
 // כרטיס השראה מהאפליקציות האחרות. הבחירה קבועה לכל היום (השרת בוחר לפי התאריך)
 export interface InspireCard {
   id: string
-  kind: 'power' | 'insight' | 'train' | 'exercise' | 'news' | 'song' | 'distilled' | 'word'
+  kind: 'power' | 'insight' | 'train' | 'exercise' | 'news' | 'song' | 'distilled' | 'word' | 'muse'
   label: string
   title?: string
   text: string
@@ -17,11 +17,13 @@ export interface InspireCard {
   options?: string[]
   correct?: number
   explanation?: string
+  // תמונה (יצירה ממוזה)
+  image?: string
   // האפליקציה שממנה בא הכרטיס: שם, תמונת שער (כאייקון) וקישור
   app?: { name: string; cover: string | null; url: string | null }
 }
 
-const LS_CACHE = 'yoman_inspire_v3'
+const LS_CACHE = 'yoman_inspire_v4'
 const LS_SEEN = 'yoman_welcome_day_v1'
 
 // התאריך המקומי בישראל, YYYY-MM-DD. בלי ארגומנט: היום. עם חותמת זמן: היום שבו היא נרשמה

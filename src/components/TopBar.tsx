@@ -7,8 +7,9 @@ import ViewPicker from './ViewPicker'
 import { demoMode } from '../lib/supabase'
 
 // כפתורי גישה ישירה למסכים. בנייד: אייקונים בלבד. במסך רחב: אייקון ושם
-// סדר הכפתורים הוא סדר היום (06.12.2026): קודם מה עושים היום, אחר כך הלוח, השיחה והרשימות. דף הבית בלוגו
+// סדר הכפתורים הוא סדר היום (06.12.2026): קודם השראה, אחר כך מה עושים היום, אחר כך הלוח, השיחה והרשימות. דף הבית בלוגו
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+  { to: '/inspire', label: 'השראה', icon: 'bulb' },
   { to: '/today', label: 'היום', icon: 'sun' },
   { to: '/calendar', label: 'יומן', icon: 'calendar' },
   { to: '/work', label: 'שיחה', icon: 'spark' },

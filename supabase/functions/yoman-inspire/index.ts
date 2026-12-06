@@ -75,12 +75,16 @@ Deno.serve(async (req) => {
       const { data: t } = await sb.from('radar_topics').select('keyword').eq('id', r.topic_id).maybeSingle()
       return { id: 'news', kind: 'news', label: 'אקטואליה', title: r.headline, text: clip(r.summary, 380), meta: [t?.keyword, r.date].filter(Boolean).join(' · '), source: 'RADAR', ref: r.topic_id }
     })(),
-    // שיר: קישור לאפליקציית "שיר ביום"
+    // שיר: אפליקציית "שיר היום" נפתחת ישר על השיר של היום (אין בה כתובת לשיר בודד), ולכן הקישור הוא דף הבית שלה
     (async () => {
-      const { data } = await sb.from('aoa_apps').select('data').filter('data->>name', 'eq', 'שיר ביום').limit(1)
-      const url = data?.[0]?.data?.previewUrl ?? data?.[0]?.data?.vercelUrl ?? null
-      return url ? { id: 'song', kind: 'song', label: 'שיר להיום', text: 'השיר של היום מחכה לך באפליקציית שיר ביום.', url, source: 'שיר ביום' } : null
+      const { data } = await sb.from('aoa_apps').select('data').filter('data->>name', 'ilike', 'שיר היום%').limit(1)
+      const d = data?.[0]?.data
+      const url = d?.websiteUrl ?? d?.previewUrl ?? d?.vercelUrl ?? null
+      return url ? { id: 'song', kind: 'song', label: 'שיר להיום', text: 'שיר אחד ביום, וחמש דקות של העצמה. השיר של היום מחכה לך.', url, source: 'שיר היום' } : null
     })(),
+    // מרחב מהשראה: יצירה מאפליקציית "מוזה", שמתרגמת שיר, ספר או דמות למרחב, עם התמונה
+    pick(sb, 'musa_generations', 'id,source,spatial_identity,hebrew_interpretation,image_url', 'created_at', (q) => q.not('image_url', 'is', null).not('spatial_identity', 'is', null), 9).then((r) =>
+      r ? { id: 'muse', kind: 'muse', label: 'מרחב מהשראה', title: r.source, text: clip(r.spatial_identity, 260), meta: clip(r.hebrew_interpretation, 240), image: r.image_url, source: 'MUSA', ref: r.id } : null),
     // רעיון מזוקק
     pick(sb, 'zikuk_dnas', 'id,title,distillation,essence', 'id', (q) => q.eq('published', true).not('distillation', 'is', null), 6).then((r) =>
       r ? { id: 'distilled', kind: 'distilled', label: 'רעיון מזוקק', title: r.title, text: clip(r.distillation, 240), meta: clip(r.essence, 220), source: 'ZIKUK', ref: r.id } : null),
@@ -95,13 +99,15 @@ Deno.serve(async (req) => {
   // האפליקציה שממנה בא כל כרטיס: שם, תמונת שער (כאייקון) וקישור, מתיק האפליקציות
   const APPS: Record<string, string> = {
     power: 'מושגי תרבות', insight: 'מושגי תרבות', train: `מבחן דפ"ר, עילאי`, exercise: `מגזין "מהות" תובנות אישיות`,
-    news: 'רדאר אקטואליה', song: 'שיר ביום', distilled: 'זיקוק DNA', word: `אימון - "נקודות מבט"`,
+    news: 'רדאר אקטואליה', song: 'שיר היום: שיר יומי ותרגול של חמש דקות', distilled: 'זיקוק DNA', word: `אימון - "נקודות מבט"`,
+    muse: 'מוזה: שיר, ספר, דמות',
   }
   const info = new Map<string, { name: string; cover: string | null; url: string | null }>()
   await Promise.all([...new Set(Object.values(APPS))].map(async (name) => {
     const { data } = await sb.from('aoa_apps').select('data').filter('data->>name', 'eq', name).limit(1)
     const d = data?.[0]?.data
-    if (d) info.set(name, { name, cover: d.coverImage ?? null, url: d.vercelUrl ?? d.previewUrl ?? d.websiteUrl ?? null })
+    // השם המוצג: עד הנקודתיים ("שיר היום", "מוזה")
+    if (d) info.set(name, { name: name.split(':')[0].trim(), cover: d.coverImage ?? null, url: d.vercelUrl ?? d.previewUrl ?? d.websiteUrl ?? null })
   }))
   // קישור עמוק: ישר למקום שבו הרעיון מופיע באפליקציה, ולא לדף הבית שלה.
   // כל אפליקציה והמבנה של הכתובות שלה (נבדק בקוד של כל ריפו, 26.11.2026)
@@ -119,6 +125,10 @@ Deno.serve(async (req) => {
     distilled: (b, r) => `${b.origin}/dna/${encodeURIComponent(r)}`,
     // נקודות מבט: אין דף למילה בודדת, ולכן אוסף המילים
     word: (b) => `${b.origin}/#/faces/words`,
+    // מוזה: דף היצירה עצמה (#s/<id>), נבדק בדפדפן ריק 06.12.2026
+    muse: (b, r) => `${b.origin}/#s/${encodeURIComponent(r)}`,
+    // שיר היום: דף הבית הוא השיר של היום
+    song: (b) => `${b.origin}/`,
   }
   const deepOf = (c: Card, base: string | null) => {
     const make = DEEP[String(c.kind)]
@@ -127,7 +137,7 @@ Deno.serve(async (req) => {
   }
   const withApp = cards.map((c) => {
     const app = info.get(APPS[String(c.kind)]) ?? { name: String(c.source), cover: null, url: null }
-    const deep = c.ref || c.kind === 'word' ? deepOf(c, app.url) : null
+    const deep = c.ref || c.kind === 'word' || c.kind === 'song' ? deepOf(c, app.url) : null
     const { ref: _ref, ...rest } = c
     return { ...rest, deep, app }
   })
