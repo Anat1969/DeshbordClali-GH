@@ -7,16 +7,16 @@ import ViewPicker from './ViewPicker'
 import { demoMode } from '../lib/supabase'
 
 // כפתורי גישה ישירה למסכים. בנייד: אייקונים בלבד. במסך רחב: אייקון ושם
+// סדר הכפתורים הוא סדר היום (06.12.2026): קודם מה עושים היום, אחר כך הלוח, השיחה והרשימות. דף הבית בלוגו
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
-  { to: '/', label: 'דף בית', icon: 'sun', end: true },
-  { to: '/office', label: 'המשרד', icon: 'briefcase' },
+  { to: '/today', label: 'היום', icon: 'sun' },
   { to: '/calendar', label: 'יומן', icon: 'calendar' },
-  { to: '/tasks', label: 'משימות', icon: 'check' },
-  { to: '/plan', label: 'תוכנית', icon: 'note' },
   { to: '/work', label: 'שיחה', icon: 'spark' },
+  { to: '/tasks', label: 'משימות', icon: 'check' },
   { to: '/contacts', label: 'אנשי קשר', icon: 'users' },
   { to: '/projects', label: 'פרויקטים', icon: 'chart' },
-  { to: '/upgrades', label: 'שדרוג אפליקציות', icon: 'target' },
+  { to: '/apps', label: 'אפליקציות', icon: 'globe' },
+  { to: '/office', label: 'המשרד', icon: 'briefcase' },
 ]
 
 // סרגל עליון קבוע: תפריט <ai-menu> מימין, כפתורי המסכים באמצע, והלוגו משמאל. הלוגו מחזיר לדף הבית
@@ -47,7 +47,7 @@ export default function TopBar() {
             מצב הדגמה
           </span>
         )}
-        <Link to="/" aria-label="יומן חכם: חזרה לדף הבית" title="חזרה לדף הבית" className="hidden items-center gap-2.5 rounded-lg px-1.5 py-1 text-xl font-light tracking-tight text-navy hover:bg-soft sm:flex">
+        <Link to="/" aria-label="יומן חכם: חזרה לדף הבית" title="חזרה לדף הבית" className="flex items-center gap-2.5 rounded-lg px-1.5 py-1 text-xl font-light tracking-tight text-navy hover:bg-soft sm:flex">
           <Logo size={32} />
           <span className="hidden md:inline">יומן <b>חכם</b></span>
         </Link>

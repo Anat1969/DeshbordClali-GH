@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
         end_time: hhmm(b.end_time),
         kind: KINDS.includes(b.kind) ? b.kind : 'other',
         source: 'manual',
-        note: str(b.note, 1000) || null,
+        note: str(b.note, 6000) || null,
       }).select(COLS).single()
       return error ? json({ error: error.message }, 500) : json({ item: data })
     }
@@ -67,8 +67,10 @@ Deno.serve(async (req) => {
       if ('start_time' in p) patch.start_time = hhmm(p.start_time)
       if ('end_time' in p) patch.end_time = hhmm(p.end_time)
       if ('kind' in p && KINDS.includes(p.kind)) patch.kind = p.kind
-      if ('note' in p) patch.note = str(p.note, 1000) || null
+      if ('note' in p) patch.note = str(p.note, 6000) || null
       if (typeof p.done === 'boolean') patch.done = p.done
+      // העברה ליום אחר (סגירת ערב: "מה שלא נגמר עובר למחר")
+      if ('plan_date' in p) { const d = isoDate(p.plan_date); if (d) patch.plan_date = d }
       const { data, error } = await sb.from('yoman_plan_items').update(patch).eq('id', b.id).eq('owner_hash', owner).select(COLS).single()
       return error ? json({ error: error.message }, 500) : json({ item: data })
     }

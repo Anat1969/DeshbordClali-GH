@@ -59,7 +59,7 @@ export async function createPlanItem(date: string, title: string, kind: PlanKind
   return (await api<{ item: PlanItem }>('create', { date, title, kind }, T)).item
 }
 
-export async function updatePlanItem(id: string, patch: Partial<Pick<PlanItem, 'title' | 'start_time' | 'end_time' | 'kind' | 'note' | 'done'>>): Promise<PlanItem> {
+export async function updatePlanItem(id: string, patch: Partial<Pick<PlanItem, 'title' | 'start_time' | 'end_time' | 'kind' | 'note' | 'done' | 'plan_date'>>): Promise<PlanItem> {
   if (!supabase) {
     const l = readLocal()
     const i = l.findIndex((x) => x.id === id)

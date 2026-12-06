@@ -94,9 +94,11 @@ export default function App() {
               <Route path="/calendar" element={<Home uploading={up.stage === 'working'} step={up.step} />} />
               <Route path="/day" element={<Day uploading={up.stage === 'working'} step={up.step} />} />
               <Route path="/tasks" element={<Tasks />} />
-              <Route path="/plan" element={<Plan />} />
+              <Route path="/today" element={<Plan />} />
+              <Route path="/plan" element={<Navigate to="/today" replace />} />
               <Route path="/work" element={<Work />} />
               <Route path="/projects" element={<Projects />} />
+              <Route path="/apps" element={<Upgrades />} />
               <Route path="/upgrades" element={<Upgrades />} />
               <Route path="/contacts" element={<Contacts />} />
               <Route path="/office" element={<Office />} />

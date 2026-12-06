@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import { useApp } from '../lib/ctx'
 import { addTaskLink, createTask } from '../lib/tasks'
+import { builtOn, loadApps, searchApps, type AppInfo } from '../lib/apps'
 import { continuePrompt, listReports, setHandled, STATUS_TEXT, type AppRow, type AppStatus, type Report } from '../lib/reports'
 
 // צבע עם משמעות: ירוק תקין, כתום ממתין למיזוג, אדום פריסה חסרה או נכשלה
@@ -12,7 +13,7 @@ const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 
 const dayName = (iso: string) => DAYS[new Date(iso + 'T12:00:00').getDay()]
 const CLAUDE_CODE = 'https://claude.ai/code'
 
-// שדרוג אפליקציות: הדוח הלילי, כרשימת פעולות. כל מה שחסר מקבל כפתורי המשך: שיחה חדשה, העתקה, משימה, וסימון טופל
+// אפליקציות (06.12.2026): חיפוש ופתיחה לפי מילות מפתח, סיכום קצר של מה נבנה ומה שודרג, ואחריו הדוח הלילי, כרשימת פעולות. כל מה שחסר מקבל כפתורי המשך: שיחה חדשה, העתקה, משימה, וסימון טופל
 export default function Upgrades() {
   const app = useApp()
   const [reports, setReports] = useState<Report[] | null>(null)
@@ -21,8 +22,10 @@ export default function Upgrades() {
   const [sent, setSent] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState<string | null>(null)
 
+  const [apps, setApps] = useState<AppInfo[]>([])
   useEffect(() => {
     listReports().then(setReports).catch(() => setError(true))
+    loadApps().then(setApps).catch(() => undefined)
   }, [])
 
   const r = reports?.[pick]
@@ -71,12 +74,8 @@ export default function Upgrades() {
 
   return (
     <div className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="m-0 flex items-center gap-3 text-3xl font-light"><Icon name="target" size={28} />שדרוג <b>אפליקציות</b></h1>
-      <p className="mb-5 mt-1 text-mute">
-        בכל לילה ב-<span className="num">04:00</span> נבדק שכל שינוי באפליקציות שלך מוזג ל-main ונפרס.
-        <br />
-        מה שחסר מופיע כאן כפעולה: ממשיכים בשיחה חדשה, הופכים למשימה, או מסמנים שטופל.
-      </p>
+      <h1 className="m-0 flex items-center gap-3 text-3xl font-light"><Icon name="globe" size={28} /><b>אפליקציות</b></h1>
+      <AppSearch apps={apps} />
 
       {error && <p className="rounded-lg bg-[#FBECEA] p-4 text-bad">הדוחות לא נטענו. אפשר לרענן את הדף.</p>}
       {!reports && !error && <div className="skeleton h-40" />}
@@ -109,6 +108,9 @@ export default function Upgrades() {
               <Stat n={left} label="נשארו לטיפול" color={left ? '#B3392F' : '#2E7D5B'} />
             </div>
           </section>
+
+          {/* סיכום היום: מה נבנה ומה שודרג, שורה לכל אפליקציה, בלי סיפורים */}
+          <DaySummary report={r} apps={apps} />
 
           {/* מה צריך לעשות: כרטיס לכל אפליקציה, עם כפתורי המשך */}
           {open.length > 0 && (
@@ -159,36 +161,6 @@ export default function Upgrades() {
             </section>
           )}
 
-          {/* מה נעשה: אפליקציה בשורה */}
-          <section>
-            <h2 className="m-0 mb-3 text-xl font-semibold">מה נעשה <span className="text-base font-normal text-mute">· {r.apps.length} אפליקציות</span></h2>
-            <ul className="m-0 list-none divide-y divide-line p-0">
-              {r.apps.map((a) => (
-                <li key={a.repo} className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[1.1fr_2fr]">
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TONE[a.status] }} aria-hidden="true" />
-                    <div>
-                      <div className="font-semibold">{a.name}</div>
-                      <div className="text-sm" style={{ color: TONE[a.status] }}>{STATUS_TEXT[a.status]}</div>
-                      <div className="mt-1 flex gap-3 text-sm">
-                        {a.live_url && <a href={a.live_url} target="_blank" rel="noreferrer" className="text-navy underline-offset-2 hover:underline">לאתר החי</a>}
-                        <a href={`https://github.com/${a.repo}`} target="_blank" rel="noreferrer" className="text-mute underline-offset-2 hover:underline">GitHub</a>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-[15px] leading-relaxed">
-                    <div>{a.done}</div>
-                    {!a.todo && (
-                      <button type="button" className="mt-1 flex items-center gap-1 text-sm text-navy underline-offset-2 hover:underline" onClick={() => start(a)}>
-                        <Icon name="spark" size={14} />{r.sessions[a.repo] ? 'שיחה על האפליקציה הזו' : 'העתקת הנחיה ופתיחת Claude'}
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-
           {/* מקרא */}
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-1 text-sm text-mute" aria-label="מקרא">
             {(Object.keys(STATUS_TEXT) as AppStatus[]).filter((k) => k !== 'failed').map((k) => (
@@ -207,5 +179,66 @@ function Stat({ n, label, color }: { n: number; label: string; color: string }) 
       <div className="num text-3xl font-light sm:text-4xl" style={{ color }}>{n}</div>
       <div className="text-sm text-mute">{label}</div>
     </div>
+  )
+}
+
+// חיפוש: כותבים מילת מפתח, Enter פותח את התוצאה הראשונה. כל תוצאה נפתחת בלחיצה
+function AppSearch({ apps }: { apps: AppInfo[] }) {
+  const [q, setQ] = useState('')
+  const ref = useRef<HTMLInputElement>(null)
+  const hits = useMemo(() => searchApps(apps, q), [apps, q])
+  const open = (a?: AppInfo) => { const u = a?.url ?? a?.github; if (u) window.open(u, '_blank', 'noopener') }
+  useEffect(() => { ref.current?.focus() }, [])
+  return (
+    <section className="mb-6 mt-3" aria-label="חיפוש אפליקציה">
+      <input ref={ref} type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && open(hits[0])}
+        placeholder={apps.length ? `מילת מפתח לפתיחת אפליקציה, מתוך ${apps.length}. Enter פותח את הראשונה` : 'טוען את רשימת האפליקציות...'}
+        aria-label="מילת מפתח" className="w-full rounded-lg bg-soft px-4 py-3 text-lg outline-none focus:shadow-[0_0_0_2px_#1A2B4A]" />
+      {q.trim() && (
+        <ol className="m-0 mt-2 grid list-none gap-1.5 p-0 sm:grid-cols-2">
+          {hits.length === 0 && <li className="p-2 text-mute">אין אפליקציה עם המילה הזו.</li>}
+          {hits.map((a, i) => (
+            <li key={a.id}>
+              <button type="button" onClick={() => open(a)} disabled={!a.url && !a.github}
+                className={`flex w-full items-start gap-2 rounded-lg bg-white p-2.5 text-right shadow-btn hover:bg-soft disabled:opacity-50 ${i === 0 ? 'shadow-[inset_4px_0_0_#1A2B4A]' : ''}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{a.name}</span>
+                  <span className="block truncate text-sm text-mute">{a.desc || a.title}</span>
+                </span>
+                <span className="shrink-0 text-xs text-navy">{a.url ? 'פתיחה' : a.github ? 'GitHub' : 'אין כתובת'}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+// משפט ראשון בלבד, עד 110 תווים: מה נעשה, לא איך זה סופר
+const short = (s: string) => { const t = (s || '').split(/(?<=[.!?])\s/)[0].trim(); return t.length > 110 ? t.slice(0, 108) + '…' : t }
+
+function DaySummary({ report, apps }: { report: Report; apps: AppInfo[] }) {
+  const rows = report.apps.filter((a) => a.done && a.done.trim())
+  const built = rows.filter((a) => builtOn(apps, a.repo, report.report_date))
+  const up = rows.filter((a) => !built.includes(a))
+  if (!rows.length) return null
+  const line = (a: AppRow) => (
+    <li key={a.repo} className="flex gap-2 py-1 text-[15px]">
+      <span className="mt-2 h-2 w-2 shrink-0 rounded-full" style={{ background: TONE[a.status] }} title={STATUS_TEXT[a.status]} />
+      <span><b>{a.name}</b>: {short(a.done)}</span>
+    </li>
+  )
+  return (
+    <section className="mb-8 grid gap-4 sm:grid-cols-[1fr_1.618fr]" aria-label="סיכום היום">
+      <div>
+        <h2 className="m-0 text-xl font-semibold">נבנה <span className="num text-base font-normal text-mute">{built.length}</span></h2>
+        <ul className="m-0 list-none p-0">{built.length ? built.map(line) : <li className="py-1 text-sm text-mute">לא נבנתה אפליקציה חדשה.</li>}</ul>
+      </div>
+      <div>
+        <h2 className="m-0 text-xl font-semibold">שודרג <span className="num text-base font-normal text-mute">{up.length}</span></h2>
+        <ul className="m-0 list-none p-0">{up.map(line)}</ul>
+      </div>
+    </section>
   )
 }
