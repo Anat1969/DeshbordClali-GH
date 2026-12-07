@@ -15,7 +15,7 @@ const str = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n)
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 
-type Contact = { name: string; email: string; phone: string }
+type Contact = { name: string; email: string; phone: string; org?: string }
 
 // החלק הקבוע של ההנחיה: נשלח כ-system עם cache_control, ולכן נקרא מהמטמון בכל הודעה בחמש הדקות הבאות (כעשירית מהמחיר)
 const RULES = `אתה העוזר האישי של ענת ביומן החכם שלה, בשיחה מתמשכת. היא כותבת בשפה חופשית מה לעשות, ואתה מכין את הפעולה לאישור שלה. אתה לא שולח כלום בעצמך.
@@ -255,7 +255,7 @@ Deno.serve(async (req) => {
     const { data: old } = await sb.from('yoman_history').select('id').eq('owner_hash', owner).eq('kind', kind).order('created_at', { ascending: false }).range(30, 300)
     if (old?.length) await sb.from('yoman_history').delete().in('id', old.map((o: { id: number }) => o.id))
   }
-  const cleanContacts = (v: unknown): Contact[] => (Array.isArray(v) ? v : []).slice(0, 200).map((c: any) => ({ name: str(c?.name, 60), email: EMAIL.test(str(c?.email, 120)) ? str(c.email, 120) : '', phone: str(c?.phone, 20) })).filter((c: Contact) => c.name)
+  const cleanContacts = (v: unknown): Contact[] => (Array.isArray(v) ? v : []).slice(0, 400).map((c: any) => ({ name: str(c?.name, 60), email: EMAIL.test(str(c?.email, 120)) ? str(c.email, 120) : '', phone: str(c?.phone, 20), ...(str(c?.org, 80) ? { org: str(c.org, 80) } : {}) })).filter((c: Contact) => c.name)
 
   switch (b.action) {
     case 'contacts_get':
@@ -274,16 +274,26 @@ Deno.serve(async (req) => {
       const merged = [...cur]
       const emails = new Set(cur.filter((c) => c.email).map((c) => c.email.toLowerCase()))
       let added = 0
+      let filled = 0
       for (const c of cleanContacts(b.contacts)) {
-        if (c.email ? emails.has(c.email.toLowerCase()) : merged.some((x) => x.name === c.name)) continue
-        if (merged.length >= 200) break
+        // קיים: משלימים רק שדה ריק (טלפון, ארגון, מייל), בלי לדרוס
+        const hit = c.email ? merged.find((x) => x.email.toLowerCase() === c.email.toLowerCase()) : merged.find((x) => x.name === c.name)
+        if (hit) {
+          let f = false
+          if (!hit.phone && c.phone) { hit.phone = c.phone; f = true }
+          if (!hit.org && c.org) { hit.org = c.org; f = true }
+          if (!hit.email && c.email) { hit.email = c.email; emails.add(c.email.toLowerCase()); f = true }
+          if (f) filled++
+          continue
+        }
+        if (merged.length >= 400) break
         merged.push(c)
         if (c.email) emails.add(c.email.toLowerCase())
         added++
       }
       await snapshot('contacts', cur)
       const { error } = await sb.from('yoman_profiles').upsert({ owner_hash: owner, contacts: merged })
-      return error ? json({ error: error.message }, 500) : json({ ok: true, added, total: merged.length })
+      return error ? json({ error: error.message }, 500) : json({ ok: true, added, filled, total: merged.length })
     }
 
     case 'links_get':

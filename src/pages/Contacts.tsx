@@ -37,7 +37,7 @@ export default function Contacts() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
     return [...(list ?? [])]
-      .filter((c) => !t || c.name.toLowerCase().includes(t) || c.email.toLowerCase().includes(t) || c.phone.includes(t))
+      .filter((c) => !t || c.name.toLowerCase().includes(t) || c.email.toLowerCase().includes(t) || c.phone.includes(t) || (c.org ?? '').toLowerCase().includes(t))
       .sort((a, b) => a.name.localeCompare(b.name, 'he'))
   }, [list, q])
 
@@ -47,7 +47,7 @@ export default function Contacts() {
     try { await saveContacts(next); app.toast(ok) } catch { setList(prev); app.toast('השמירה נכשלה, השינוי בוטל') }
   }
   const valid = (c: Contact) => !!c.name.trim() && (!c.email.trim() || EMAIL.test(c.email.trim()))
-  const clean = (c: Contact): Contact => ({ name: c.name.trim(), email: c.email.trim().toLowerCase(), phone: c.phone.trim() })
+  const clean = (c: Contact): Contact => ({ name: c.name.trim(), email: c.email.trim().toLowerCase(), phone: c.phone.trim(), ...(c.org?.trim() ? { org: c.org.trim() } : {}) })
 
   const add = () => {
     if (!list || !valid(draft)) return
@@ -77,16 +77,16 @@ export default function Contacts() {
 
   return (
     <div className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="m-0 flex items-center gap-3 text-3xl font-light"><Icon name="users" size={28} />אנשי <b>קשר</b></h1>
+      <h1 className="grad-head m-0 flex items-center gap-3 text-3xl font-light"><Icon name="users" size={28} />אנשי <b>קשר</b></h1>
       <p className="mb-5 mt-1 text-mute">
         {list ? <><b className="num text-ink">{list.length}</b> שמורים: <span className="num">{withMail}</span> עם מייל, <span className="num">{withPhone}</span> עם טלפון.</> : '...'}
         <br />
-        כתובת שנשמרה פעם אחת מתמלאת לבד בשיחה, במייל, בווצאפ ובפרויקטים.
+        <span className="imp">בכל שדה מייל: מקלידים שם או מייל, ובוחרים.</span>
       </p>
 
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
         <div className="relative">
-          <input className="field !pe-10 text-lg" placeholder="חיפוש לפי שם, כתובת או טלפון" aria-label="חיפוש באנשי הקשר" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="field !pe-10 text-lg" placeholder="חיפוש לפי שם, מייל, טלפון או ארגון" aria-label="חיפוש באנשי הקשר" value={q} onChange={(e) => setQ(e.target.value)} />
           {q && <IconButton name="x" label="ניקוי החיפוש" size={16} className="absolute end-1 top-1" onClick={() => setQ('')} />}
         </div>
         <button type="button" className={`btn ${bulk !== null ? 'btn-primary' : ''}`} aria-expanded={bulk !== null} onClick={() => setBulk(bulk === null ? '' : null)}>
@@ -118,7 +118,7 @@ export default function Contacts() {
         <input className="field" placeholder="שם חדש" aria-label="שם" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <input className={`field num ${!draft.email.trim() || EMAIL.test(draft.email.trim()) ? '' : 'invalid'}`} dir="ltr" placeholder="מייל" aria-label="מייל" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <input className="field num" dir="ltr" placeholder="טלפון: 050-1234567" aria-label="טלפון" value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <IconButton name="plus" label="הוספת איש קשר" tone="primary" size={20} className="!h-11 !w-11" disabled={!valid(draft)} onClick={add} />
+        <button type="button" className="btn-add" aria-label="הוספת איש קשר" title="הוספת איש קשר" disabled={!valid(draft)} onClick={add}>+</button>
       </div>
 
       {error && <p className="mt-4 text-bad" role="alert">הטעינה נכשלה. <button type="button" className="underline underline-offset-4" onClick={load}>ניסיון חוזר</button></p>}
@@ -156,7 +156,8 @@ export default function Contacts() {
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#E8ECF4] text-xl font-semibold text-navy" aria-hidden="true">{c.name.slice(0, 1)}</span>
                     <div className="min-w-0 flex-1">
                       <p className="m-0 break-words text-xl font-semibold text-[#111111]">{c.name}</p>
-                      <p className="num m-0 break-all text-[15px] text-mute" dir="ltr" style={{ textAlign: 'right' }}>{[c.email.toLowerCase(), c.phone].filter(Boolean).join('  ·  ') || 'אין כתובת או טלפון'}</p>
+                      {c.org && c.org !== c.name && <p className="m-0 break-words text-sm text-mute">{c.org}</p>}
+                      <p className="num m-0 flex flex-wrap justify-end gap-x-3 text-[15px] text-mute" dir="ltr">{c.email || c.phone ? <>{c.email && <span className="break-all">{c.email.toLowerCase()}</span>}{c.phone && <span className="whitespace-nowrap">{c.phone}</span>}</> : <span dir="rtl">אין כתובת או טלפון</span>}</p>
                       {projs.length > 0 && <p className="m-0 mt-0.5 text-sm text-navy">איש קשר בפרויקט: {projs.join(', ')}</p>}
                     </div>
                     <IconButton name="pencil" label={`עריכת ${c.name}`} size={16} onClick={() => setEdit({ name: c.name, c })} />

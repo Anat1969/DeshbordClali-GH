@@ -13,10 +13,10 @@ import {
 // המשרד: מערכת ההפעלה של העבודה. תדריך בוקר, סגירת ערב, החלטות, תור, הרשאות ולמידה, על תור אמיתי בשרת
 type View = 'morning' | 'evening' | 'decisions' | 'queue' | 'policies' | 'learning'
 const VIEWS: { key: View; label: string; icon: IconName }[] = [
-  { key: 'morning', label: 'בוקר', icon: 'sun' },
+  { key: 'morning', label: 'עכשיו', icon: 'sun' },
   { key: 'evening', label: 'ערב', icon: 'moon' },
   { key: 'decisions', label: 'החלטות', icon: 'bulb' },
-  { key: 'queue', label: 'תור ויומן', icon: 'clock' },
+  { key: 'queue', label: 'תור', icon: 'clock' },
   { key: 'policies', label: 'הרשאות', icon: 'shield' },
   { key: 'learning', label: 'למידה', icon: 'book' },
 ]
@@ -50,14 +50,14 @@ export default function Office() {
       <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="m-0 flex items-center gap-3 text-3xl font-light"><Icon name="briefcase" size={28} /><span>ה<b>משרד</b></span></h1>
-          <p className="m-0 mt-1 text-mute">צוות שעובד גם כשאת לא כאן. את מחליטה, הוא מבצע, בודק ומתעד.</p>
+          <p className="m-0 mt-1 text-mute">מה מחכה לך, ומה נעשה בלעדייך.</p>
         </div>
         <nav className="flex gap-1 overflow-x-auto rounded-lg bg-soft p-1" aria-label="מסכי המשרד">
           {VIEWS.map((v) => (
             <button key={v.key} type="button" onClick={() => go(v.key)} aria-pressed={view === v.key}
               className={`flex h-10 shrink-0 items-center gap-2 rounded-md px-3 text-[15px] transition-colors ${view === v.key ? 'bg-white font-semibold text-navy shadow-btn' : 'text-ink hover:bg-white/60'}`}>
               <Icon name={v.icon} size={18} />{v.label}
-              {v.key === 'decisions' && ov && ov.decisions.length > 0 && <span className="num rounded-full bg-[#B85F0B] px-1.5 text-xs font-semibold text-white">{ov.decisions.length}</span>}
+              {v.key === 'decisions' && ov && ov.decisions.length > 0 && <span className="num rounded-full bg-bordo px-1.5 text-xs font-semibold text-white">{ov.decisions.length}</span>}
             </button>
           ))}
         </nav>
@@ -89,90 +89,77 @@ function Morning({ ov, go, onOpen }: { ov: Overview; go: (v: View) => void; onOp
   // סדר מומלץ: קודם מה שמשחרר את הצוות (החלטות), אחר כך מה שנשבר, ואז היום שלך. עד חמישה צעדים
   const steps = useMemo<Step[]>(() => {
     const s: Step[] = []
-    ov.decisions.slice(0, 2).forEach((d) => s.push({ title: `להחליט: ${d.title}`, why: d.value ?? 'הצוות מחכה להחלטה כדי להמשיך.', view: 'decisions', cta: 'להחלטה', icon: 'bulb' }))
-    ov.failed.slice(0, 1).forEach((f) => s.push({ title: `לבדוק כישלון: ${f.title}`, why: f.error ?? 'העבודה נכשלה אחרי כל הניסיונות.', view: 'queue', cta: 'לתור', icon: 'refresh' }))
-    ov.health.down.slice(0, 1).forEach((h) => s.push({ title: `${h.app_name} לא עונה`, why: `הכתובת החזירה ${h.status || 'שגיאת רשת'} ${h.fail_streak} פעמים ברצף. עבודת תיקון כבר בתור.`, href: h.url, cta: 'לאתר', icon: 'globe' }))
-    if (events[0]) s.push({ title: `להתכונן: ${events[0].title}`, why: `${events[0].event_time ? `ב-${events[0].event_time.slice(0, 5)}. ` : ''}${events.length > 1 ? `ועוד ${events.length - 1} אירועים היום.` : 'האירוע היחיד היום.'}`, to: '/calendar', cta: 'ליומן', icon: 'calendar' })
-    ov.stale?.projects.slice(0, 1).forEach((p) => s.push({ title: `לעדכן פרויקט: ${p.name}`, why: `לא עודכן ${p.days} ימים${p.next_step ? `. הצעד הבא: ${p.next_step}` : ''}.`, to: '/projects', cta: 'לפרויקטים', icon: 'chart' }))
-    if (openTasks[0]) s.push({ title: `משימה ותיקה: ${openTasks[0].text}`, why: `${openTasks.length} משימות פתוחות. זו הוותיקה ביותר.`, to: '/tasks', cta: 'למשימות', icon: 'check' })
+    ov.decisions.slice(0, 2).forEach((d) => s.push({ title: d.title, why: d.app_name ?? 'עבודה מחכה לאישור', view: 'decisions', cta: 'להחליט', icon: 'bulb' }))
+    ov.failed.slice(0, 1).forEach((f) => s.push({ title: `נכשל: ${f.title}`, why: f.error ?? 'נכשל 3 פעמים', view: 'queue', cta: 'לבדוק', icon: 'refresh' }))
+    ov.health.down.slice(0, 1).forEach((h) => s.push({ title: `${h.app_name} לא עונה`, why: `${h.status || 'אין תשובה'}, ${h.fail_streak} ברצף. תיקון בתור.`, href: h.url, cta: 'לאתר', icon: 'globe' }))
+    if (events[0]) s.push({ title: `פגישה: ${events[0].title}`, why: `${events[0].event_time ? events[0].event_time.slice(0, 5) : 'בלי שעה'}${events.length > 1 ? ` · ועוד ${events.length - 1} היום` : ''}`, to: '/today', cta: 'להכנה', icon: 'calendar' })
+    ov.stale?.projects.slice(0, 1).forEach((p) => s.push({ title: `פרויקט: ${p.name}`, why: `${p.days} ימים בלי עדכון${p.next_step ? ` · הבא: ${p.next_step}` : ''}`, to: '/projects', cta: 'לעדכן', icon: 'chart' }))
+    if (openTasks[0]) s.push({ title: openTasks[0].text, why: `הוותיקה מתוך ${openTasks.length} פתוחות`, to: '/tasks', cta: 'לבצע', icon: 'check' })
     return s
   }, [ov, events, openTasks])
   const shown = steps.slice(0, 5)
   const hidden = steps.length - shown.length
 
   const progressed = ov.progressed.code.length + ov.progressed.routine.length
-  const headline = progressed
-    ? `בזמן שלא עבדת: ${ov.progressed.code.length ? `${ov.progressed.code.length} עבודות קוד נסגרו, ` : ''}${ov.progressed.routine.length} שגרות רצו.`
-    : 'הלילה היה שקט. הצוות מוכן להתחיל.'
-  const take = (s: Step) => {
+    const take = (s: Step) => {
     markReturn('תוכנית העבודה')
     if (s.view) go(s.view)
     else if (s.to) nav(s.to)
     else if (s.href) window.open(s.href, '_blank', 'noopener')
   }
 
+  // מסך פרגמטי (ענת, 07.12.2026: "לא ברור מה אתה מראה לי... לא פרגמטי"): מה עלייך לעשות, מה נעשה בלעדייך, ומה בתור. השאר בפרטים
+  const doneList = [
+    ...ov.progressed.code.map((c) => ({ key: c.id, title: c.title, sub: c.app_name ?? c.repo ?? '', href: c.live_url ?? undefined })),
+    ...ov.progressed.routine.map((r) => ({ key: r.kind, title: r.label, sub: r.summary, href: undefined as string | undefined })),
+  ]
   return (
-    <div className="grid gap-5 lg:grid-cols-[1.618fr_1fr]">
-      <section className="min-w-0">
-        <p className="m-0 text-sm text-mute">{dmy(new Date().toISOString())} · מאז {hhmm(ov.since)} {ov.yesterday?.closed_at ? '(סגירת אתמול)' : ''}</p>
-        <p className="m-0 mt-1 text-2xl font-light leading-snug sm:text-[34px]"><span className="marker">{headline}</span></p>
-        {ov.decisions.length > 0 && <p className="m-0 mt-1 text-lg"><b className="text-[#B85F0B]">{ov.decisions.length} החלטות</b> מחכות לך, והן הדבר היחיד שעוצר את הצוות.</p>}
-
-        <Intent initial={ov.today?.intent ?? ''} />
-
-        <h2 className="m-0 mb-1 mt-6 text-xl font-semibold">מה דורש אותך היום, בסדר מומלץ</h2>
-        <p className="m-0 mb-3 text-sm text-mute">רק מה שאי אפשר לעשות בלעדייך. קודם החלטות, כי הן משחררות עבודה שלמה.</p>
+    <div className="grid gap-6 lg:grid-cols-[1.618fr_1fr]">
+      <section className="min-w-0" aria-label="לטיפול שלך">
+        <h2 className="grad-head m-0 mb-3 text-2xl font-light">לטיפול שלך: <b className={shown.length ? 'imp' : 'text-good'}>{shown.length || 'אין'}</b></h2>
         {shown.length === 0 ? (
-          <p className="rounded-lg bg-[#EAF5EF] p-4 text-good">אין היום דבר שדורש אותך. הזמן פנוי לחשיבה וליצירה.</p>
+          <p className="m-0 rounded-lg bg-[#EAF5EF] p-4 text-good">אין מה לעשות כאן היום.</p>
         ) : (
           <ol className="m-0 grid list-none gap-2 p-0">
             {shown.map((s, i) => (
               <li key={i} className="flex items-center gap-3 rounded-lg bg-white p-3 shadow-btn">
-                <span className="num w-7 shrink-0 text-center text-2xl font-light text-mute">{i + 1}</span>
-                <Icon name={s.icon} size={20} className="shrink-0 text-navy" />
+                <span className={`num w-6 shrink-0 text-center text-xl font-light ${i === 0 ? 'imp' : 'text-mute'}`}>{i + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="break-words text-[17px] font-semibold text-[#111111]">{s.title}</div>
-                  <div className="break-words text-sm text-mute">{s.why}</div>
+                  <div className={`break-words text-[16px] font-semibold ${i === 0 ? 'text-bordo' : 'text-[#111111]'}`}>{s.title}</div>
+                  <div className="truncate text-sm text-mute">{s.why}</div>
                 </div>
-                <button type="button" className="btn shrink-0 !min-h-10 !px-3 text-sm" onClick={() => take(s)} aria-label={s.cta}><span className="hidden sm:inline">{s.cta}</span><Icon name="chevronL" size={16} /></button>
+                <button type="button" className="btn btn-primary shrink-0 !min-h-10 !px-3 text-sm" onClick={() => take(s)}>{s.cta}</button>
               </li>
             ))}
           </ol>
         )}
-        {hidden > 0 && <p className="m-0 mt-2 text-sm text-mute">עוד {hidden} דברים נדחו להמשך, כדי להגן על הזמן שלך.</p>}
+        {hidden > 0 && <p className="m-0 mt-2 text-sm text-mute">ועוד {hidden}.</p>}
 
-        <Metrics ov={ov} />
+        <details className="mt-6 rounded-lg bg-soft/60 p-3">
+          <summary className="cursor-pointer text-[15px] font-semibold">פרטים: מטרת היום, מדדי שבוע, זמינות והזדמנויות</summary>
+          <Intent initial={ov.today?.intent ?? ''} />
+          <Metrics ov={ov} />
+          <p className="m-0 mt-4 text-[15px]">זמינות: <b className="num">{ov.health.ok}/{ov.health.checked}</b> אפליקציות עונות{ov.health.last ? ` (${hhmm(ov.health.last)})` : ''}.</p>
+          {ov.health.down.map((h) => <Line key={h.url} title={h.app_name} sub={`${h.status || 'אין תשובה'} · ${h.fail_streak} ברצף`} dot="#7A1E2C" href={h.url} />)}
+          {ov.decisions.filter((d) => d.kind === 'upgrade').slice(0, 3).map((d) => (
+            <Line key={d.id} title={d.title} sub={`הזדמנות · ${d.app_name ?? 'כללי'}`} dot="#8E44C8" onClick={() => go('decisions')} />
+          ))}
+        </details>
       </section>
 
-      <aside className="grid min-w-0 content-start gap-4">
-        <Panel title="מה התקדם בזמן שלא עבדת" icon="check">
-          {progressed === 0 && <Empty>עוד לא רצה עבודה מאז הסגירה האחרונה.</Empty>}
-          {ov.progressed.code.map((c) => (
-            <Line key={c.id} ok title={c.title} sub={`${c.app_name ?? c.repo ?? ''}${c.finished_at ? ` · ${hhmm(c.finished_at)}` : ''}`} href={c.live_url ?? undefined} />
+      <aside className="grid min-w-0 content-start gap-5">
+        <section aria-label="נעשה בלעדייך">
+          <h2 className="grad-head m-0 mb-2 text-lg font-semibold">נעשה מאז {hhmm(ov.since)}: <span className="num">{progressed}</span></h2>
+          {doneList.length === 0 ? <Empty>עוד כלום.</Empty> : doneList.slice(0, 6).map((d) => <Line key={d.key} ok title={d.title} sub={d.sub} href={d.href} />)}
+          {ov.yesterday?.night_result?.summary && <p className="m-0 mt-2 text-sm"><b>לילה:</b> {ov.yesterday.night_result.summary}</p>}
+        </section>
+        <section aria-label="בתור">
+          <h2 className="grad-head m-0 mb-2 text-lg font-semibold">בתור: <span className="num">{ov.team.length}</span></h2>
+          {ov.team.length === 0 ? <Empty>ריק.</Empty> : ov.team.slice(0, 4).map((j) => (
+            <Line key={j.id} title={j.title} sub={STATUS_TEXT[j.status]} dot={STATUS_INK[j.status]} onClick={j.executor === 'claude_code' ? () => onOpen(j) : undefined} />
           ))}
-          {ov.progressed.routine.map((r) => <Line key={r.kind} ok title={r.label} sub={r.summary} />)}
-          {ov.yesterday?.night_result?.summary && <p className="m-0 mt-2 rounded-md bg-soft p-2 text-sm"><b>משמרת הלילה:</b> {ov.yesterday.night_result.summary}</p>}
-        </Panel>
-
-        <Panel title="מה הצוות מבצע היום" icon="briefcase">
-          {ov.team.length === 0 && <Empty>אין עבודה בתור. השגרות רצות לבד כל 10 דקות.</Empty>}
-          {ov.team.slice(0, 6).map((j) => (
-            <Line key={j.id} title={j.title} sub={`${EXEC_TEXT[j.executor]} · ${STATUS_TEXT[j.status]}`} dot={STATUS_INK[j.status]} onClick={j.executor === 'claude_code' ? () => onOpen(j) : undefined} />
-          ))}
-          {ov.team.length > 6 && <button type="button" className="mt-1 text-sm text-navy underline-offset-2 hover:underline" onClick={() => go('queue')}>ועוד {ov.team.length - 6} בתור</button>}
-        </Panel>
-
-        <Panel title="הזדמנויות חדשות" icon="spark">
-          {ov.decisions.filter((d) => d.kind === 'upgrade').length === 0 && <Empty>סריקת החדשנות רצה במוצאי שבת. ההצעות יחכו כאן ביום ראשון.</Empty>}
-          {ov.decisions.filter((d) => d.kind === 'upgrade').slice(0, 3).map((d) => (
-            <Line key={d.id} title={d.title} sub={`${d.app_name ?? 'כללי'} · תרומה ${d.score}`} dot="#8E44C8" onClick={() => go('decisions')} />
-          ))}
-        </Panel>
-
-        <Panel title="זמינות האפליקציות" icon="globe">
-          <p className="m-0 text-[15px]"><b className="num">{ov.health.ok}</b> מתוך <b className="num">{ov.health.checked}</b> עונות{ov.health.last ? ` · נבדק ב-${hhmm(ov.health.last)}` : ''}.</p>
-          {ov.health.down.map((h) => <Line key={h.url} title={h.app_name} sub={`${h.status || 'אין תשובה'} · ${h.fail_streak} פעמים ברצף`} dot="#B3392F" href={h.url} />)}
-        </Panel>
+          {ov.team.length > 4 && <button type="button" className="mt-1 text-sm text-navy underline-offset-2 hover:underline" onClick={() => go('queue')}>כל התור</button>}
+        </section>
       </aside>
     </div>
   )

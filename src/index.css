@@ -118,3 +118,23 @@ b, strong { font-weight: 600; }
 @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: .35; } 30% { transform: translateY(-4px); opacity: 1; } }
 .typing-dot { animation: typing 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .typing-dot { animation: none; } }
+
+/* שפה אחידה (ענת, 07.12.2026): בורדו לפי חשיבות, גרדיאנט במעבר בין רמות, + גדול להוספה, X למחיקה */
+.imp { color: #7A1E2C; font-weight: 600; }
+/* כותרת שפותחת רמה חדשה: פס גרדיאנט מבורדו לנייבי ועד שקוף, מימין לשמאל */
+.grad-head { position: relative; padding-bottom: .45rem; }
+.grad-head::after { content: ''; position: absolute; inset-inline: 0; bottom: 0; height: 3px; border-radius: 2px;
+  background: linear-gradient(to left, #7A1E2C, #1A2B4A 45%, rgba(26,43,74,0) 100%); }
+/* רקע של רמה עליונה: גרדיאנט עדין, כדי שהמעבר לרמה הבאה ייקרא בלי קו */
+.grad-band { background: linear-gradient(to bottom, #F8EEF0 0%, #FFFFFF 100%); }
+/* הוספה: עיגול + גדול בבורדו */
+.btn-add { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; flex-shrink: 0;
+  border: 0; border-radius: 999px; background: #7A1E2C; color: #fff; font-size: 34px; font-weight: 300; line-height: 1; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(122,30,44,.25), 0 6px 18px rgba(122,30,44,.18); transition: transform .15s, box-shadow .15s; }
+.btn-add:hover { transform: scale(1.06); }
+.btn-add:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+.btn-add:focus-visible { outline: 2px solid #1A2B4A; outline-offset: 3px; }
+/* מחיקה: X קטן שתמיד שם, אדום בריחוף */
+.btn-x { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0; border: 0; border-radius: 8px;
+  background: transparent; color: rgba(46,46,43,.45); cursor: pointer; }
+.btn-x:hover { background: #F8EEF0; color: #7A1E2C; }

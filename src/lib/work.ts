@@ -4,7 +4,7 @@ import { normalizePhone } from './whatsapp'
 import type { Attachment } from './attach'
 
 // מסך עבודה, אנשי קשר וקישורים חשובים. הכול דרך הפונקציה yoman-work (המפתח של Claude נשאר בשרת)
-export interface Contact { name: string; email: string; phone: string }
+export interface Contact { name: string; email: string; phone: string; org?: string }
 export interface QLink { name: string; url: string }
 
 export type WorkAction =
