@@ -5,6 +5,7 @@ import { useSpeech } from '../hooks/useSpeech'
 import { useApp } from '../lib/ctx'
 import { SLOTS } from '../lib/categories'
 import { createTask, updateTask } from '../lib/tasks'
+import ContactFields from '../components/ContactFields'
 import { getContacts, gmailUrl, interpret, saveContacts, whatsappUrl, type Contact, type Turn, type WorkAction } from '../lib/work'
 import { ACCEPT, prepareAttachment, type Attachment } from '../lib/attach'
 import { docxBlob, downloadDocx, fileName, printPdf } from '../lib/docfile'
@@ -503,19 +504,20 @@ function EmailCard({ a, contacts, remember }: { a: Extract<WorkAction, { type: '
   // כתובת שמורה באנשי הקשר מתמלאת לבד
   const known = contacts.find((c) => c.name && a.to_name && (c.name.includes(a.to_name) || a.to_name.includes(c.name)))?.email ?? ''
   const [to, setTo] = useState(a.to_email || known)
+  const [toName, setToName] = useState(a.to_name)
   const [subject, setSubject] = useState(a.subject)
   const [body, setBody] = useState(a.body)
   const ok = EMAIL.test(to.trim())
 
   const open = () => {
     window.open(gmailUrl(to.trim(), subject, body), '_blank', 'noopener')
-    remember({ name: a.to_name, email: to.trim(), phone: '' })
+    remember({ name: toName || a.to_name, email: to.trim(), phone: '' })
   }
   return (
-    <Frame icon="mail" title={`מייל ל${a.to_name || 'נמען'}`}>
-      <label className="label" htmlFor={`${id}-to`}>כתובת</label>
-      <input id={`${id}-to`} dir="ltr" className={`field num text-right ${ok ? '' : 'invalid'}`} value={to} placeholder="name@gmail.com" onChange={(e) => setTo(e.target.value)} />
-      {!ok && <p className="mt-1 text-sm text-bad">חסרה כתובת של {a.to_name || 'הנמען'}. מזינים פעם אחת, והיא נשמרת באנשי הקשר.</p>}
+    <Frame icon="mail" title={`מייל ל${toName || 'נמען'}`}>
+      <span className="label">אל</span>
+      <ContactFields name={toName} email={to} onChange={(n, m) => { setToName(n); setTo(m) }} />
+      {!ok && <p className="mt-1 text-sm imp">חסרה כתובת. מקלידים שם או מייל, ובוחרים מאנשי הקשר.</p>}
       <label className="label mt-3" htmlFor={`${id}-su`}>נושא</label>
       <input id={`${id}-su`} className="field" value={subject} onChange={(e) => setSubject(e.target.value)} />
       <label className="label mt-3" htmlFor={`${id}-bo`}>תוכן</label>

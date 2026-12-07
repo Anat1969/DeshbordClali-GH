@@ -67,7 +67,7 @@ export default function Inspire() {
       </section>
 
       {/* השראה מהאפליקציות */}
-      <h2 className="mb-4 mt-10 flex items-baseline gap-3 border-b-2 border-ink pb-2 text-2xl font-semibold sm:text-3xl">
+      <h2 className="grad-head mb-4 mt-10 flex items-baseline gap-3 text-2xl font-semibold sm:text-3xl">
         <span className="num text-mute">1</span>מהאפליקציות שלך
       </h2>
       {cardsFailed && <p className="rounded-lg bg-[#FBECEA] p-3 text-bad" role="alert">ההשראה לא נטענה כרגע.</p>}
@@ -85,7 +85,7 @@ export default function Inspire() {
       )}
 
       {/* חדשות היום */}
-      <h2 className="mb-4 mt-12 flex items-baseline gap-3 border-b-2 border-ink pb-2 text-2xl font-semibold sm:text-3xl">
+      <h2 className="grad-head mb-4 mt-12 flex items-baseline gap-3 text-2xl font-semibold sm:text-3xl">
         <span className="num text-mute">2</span>חדשות היום
         {news && <span className="ms-auto text-sm font-normal text-mute">עודכן {ago(news.at)}</span>}
       </h2>

@@ -74,8 +74,9 @@ export default function Upgrades() {
 
   return (
     <div className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="m-0 flex items-center gap-3 text-3xl font-light"><Icon name="globe" size={28} /><b>אפליקציות</b></h1>
+      <h1 className="grad-head m-0 flex items-center gap-3 text-3xl font-light"><Icon name="globe" size={28} /><b>אפליקציות</b></h1>
       <AppSearch apps={apps} />
+      {reports && <Tracker reports={reports} apps={apps} />}
 
       {error && <p className="rounded-lg bg-[#FBECEA] p-4 text-bad">הדוחות לא נטענו. אפשר לרענן את הדף.</p>}
       {!reports && !error && <div className="skeleton h-40" />}
@@ -109,8 +110,6 @@ export default function Upgrades() {
             </div>
           </section>
 
-          {/* סיכום היום: מה נבנה ומה שודרג, שורה לכל אפליקציה, בלי סיפורים */}
-          <DaySummary report={r} apps={apps} />
 
           {/* מה צריך לעשות: כרטיס לכל אפליקציה, עם כפתורי המשך */}
           {open.length > 0 && (
@@ -218,27 +217,30 @@ function AppSearch({ apps }: { apps: AppInfo[] }) {
 // משפט ראשון בלבד, עד 110 תווים: מה נעשה, לא איך זה סופר
 const short = (s: string) => { const t = (s || '').split(/(?<=[.!?])\s/)[0].trim(); return t.length > 110 ? t.slice(0, 108) + '…' : t }
 
-function DaySummary({ report, apps }: { report: Report; apps: AppInfo[] }) {
-  const rows = report.apps.filter((a) => a.done && a.done.trim())
-  const built = rows.filter((a) => builtOn(apps, a.repo, report.report_date))
-  const up = rows.filter((a) => !built.includes(a))
+// מעקב: שורה אחת לכל אפליקציה בכל יום, מכל הדוחות. תאריך, שם, חדשה או שדרוג, ומה נעשה במשפט
+function Tracker({ reports, apps }: { reports: Report[]; apps: AppInfo[] }) {
+  const [all, setAll] = useState(false)
+  const rows = reports.flatMap((r) => r.apps.filter((a) => a.done && a.done.trim()).map((a) => ({
+    key: `${r.report_date}|${a.repo}`, date: r.report_date, name: a.name, repo: a.repo, url: a.live_url,
+    isNew: builtOn(apps, a.repo, r.report_date), what: short(a.done),
+  })))
   if (!rows.length) return null
-  const line = (a: AppRow) => (
-    <li key={a.repo} className="flex gap-2 py-1 text-[15px]">
-      <span className="mt-2 h-2 w-2 shrink-0 rounded-full" style={{ background: TONE[a.status] }} title={STATUS_TEXT[a.status]} />
-      <span><b>{a.name}</b>: {short(a.done)}</span>
-    </li>
-  )
+  const shown = all ? rows : rows.slice(0, 12)
+  const fresh = rows.filter((x) => x.isNew).length
   return (
-    <section className="mb-8 grid gap-4 sm:grid-cols-[1fr_1.618fr]" aria-label="סיכום היום">
-      <div>
-        <h2 className="m-0 text-xl font-semibold">נבנה <span className="num text-base font-normal text-mute">{built.length}</span></h2>
-        <ul className="m-0 list-none p-0">{built.length ? built.map(line) : <li className="py-1 text-sm text-mute">לא נבנתה אפליקציה חדשה.</li>}</ul>
-      </div>
-      <div>
-        <h2 className="m-0 text-xl font-semibold">שודרג <span className="num text-base font-normal text-mute">{up.length}</span></h2>
-        <ul className="m-0 list-none p-0">{up.map(line)}</ul>
-      </div>
+    <section className="mb-8" aria-label="מעקב אפליקציות">
+      <h2 className="grad-head m-0 mb-2 text-xl font-semibold">מעקב <span className="text-base font-normal text-mute">· <span className="imp">{fresh} חדשות</span> · {rows.length - fresh} שדרוגים</span></h2>
+      <ol className="m-0 list-none p-0">
+        {shown.map((x) => (
+          <li key={x.key} className="grid grid-cols-[3.2rem_auto_1fr] items-baseline gap-x-3 border-b border-line py-2 text-[15px] last:border-0 sm:grid-cols-[3.2rem_11rem_4.2rem_1fr]">
+            <span className="num text-sm text-mute">{fmt(x.date).slice(0, 5)}</span>
+            {x.url ? <a href={x.url} target="_blank" rel="noreferrer" className="truncate font-semibold hover:underline">{x.name}</a> : <b className="truncate">{x.name}</b>}
+            <span className={`hidden text-sm sm:inline ${x.isNew ? 'imp' : 'text-mute'}`}>{x.isNew ? 'חדשה' : 'שדרוג'}</span>
+            <span className="col-span-3 min-w-0 break-words sm:col-span-1"><span className={`text-sm sm:hidden ${x.isNew ? 'imp' : 'text-mute'}`}>{x.isNew ? 'חדשה: ' : 'שדרוג: '}</span>{x.what}</span>
+          </li>
+        ))}
+      </ol>
+      {rows.length > 12 && <button type="button" className="mt-2 text-sm text-navy underline-offset-2 hover:underline" onClick={() => setAll((v) => !v)}>{all ? 'פחות' : `כל ${rows.length} השורות`}</button>}
     </section>
   )
 }

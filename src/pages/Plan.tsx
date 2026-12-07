@@ -6,6 +6,7 @@ import { createPlanItem, deletePlanItem, importPlan, listPlan, updatePlanItem, t
 import { draftReply, gmailUrl, prepMeeting, type MailDraft } from '../lib/work'
 import { useTasks } from '../hooks/useTasks'
 import Icon from '../components/Icon'
+import ContactFields from '../components/ContactFields'
 import type { CalEvent } from '../types'
 
 // "היום" (ענת, 06.12.2026): סדר פעולות קבוע מהבוקר עד הערב. לכל סוג עבודה טיפול משלו:
@@ -41,7 +42,7 @@ const ADD_KINDS: { kind: PlanKind; label: string; hint: string }[] = [
 
 export default function Plan() {
   const app = useApp()
-  const { tasks } = useTasks()
+  const { tasks, add: addTask } = useTasks()
   const [params, setParams] = useSearchParams()
   const date = params.get('d') || todayIso()
   const setDate = (d: string) => setParams(d === todayIso() ? {} : { d })
@@ -125,29 +126,48 @@ export default function Plan() {
     app.toast(`${moved} שורות עברו למחר`)
   }
 
+  // למשימה: כל שורה נכנסת לרשימת המשימות בלחיצה, כדי לבצע אותה מיד
+  const toTask = async (i: PlanItem) => {
+    try { await addTask(i.start_time ? `${i.title} (${i.start_time})` : i.title); app.toast('נוסף למשימות') } catch { app.toast('ההוספה נכשלה') }
+  }
+
   const meetings = items.filter((i) => i.kind === 'meeting').sort(byTime)
-  const emails = items.filter((i) => i.kind === 'email').sort(byTime)
-  const work = items.filter((i) => i.kind !== 'meeting' && i.kind !== 'email').sort((a, b) => Number(a.done) - Number(b.done) || byTime(a, b))
+  const emails = items.filter((i) => i.kind === 'email')
+  const work = items.filter((i) => i.kind !== 'meeting' && i.kind !== 'email')
   const done = items.filter((i) => i.done).length
   const isToday = date === todayIso()
-  const next = isToday ? meetings.find((m) => !m.done && (m.start_time ?? '99:99') >= nowHM()) : undefined
+  const now = nowHM()
+  const next = isToday ? meetings.find((m) => !m.done && (m.start_time ?? '99:99') >= now) : undefined
+  const open = items.filter((i) => !i.done && i.kind !== 'meeting').length
+
+  // ציר שעות: מ-7 עד 21, ומתרחב אם יש שורה מוקדמת או מאוחרת יותר
+  const timed = items.filter((i) => i.start_time).sort(byTime)
+  const untimed = items.filter((i) => !i.start_time).sort((a, b) => Number(a.done) - Number(b.done))
+  const hours = timed.map((i) => Number(i.start_time!.slice(0, 2)))
+  const h0 = Math.min(7, ...hours)
+  const h1 = Math.max(21, ...hours)
+  const nowH = isToday ? Number(now.slice(0, 2)) : -1
+  const row = (i: PlanItem) => {
+    const props = { item: i, onSave: (p: Patch) => save(i.id, p), onDelete: () => remove(i.id), onTask: i.source === 'task' ? undefined : () => toTask(i) }
+    return i.kind === 'meeting'
+      ? <MeetingRow key={i.id} {...props} ev={i.source === 'calendar' ? evById.get(i.source_ref ?? '') : undefined} next={i.id === next?.id} />
+      : i.kind === 'email' ? <MailRow key={i.id} {...props} /> : <WorkRow key={i.id} {...props} />
+  }
 
   return (
-    <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6">
+    <div className="mx-auto w-full max-w-4xl flex-1 px-4 py-5 sm:px-6">
       <WeekStrip date={date} onPick={setDate} count={(d) => eventsOf(d).length} />
 
-      {/* בוקר: התמונה במשפט, והשורה הבאה */}
-      <header className="mb-4 mt-4 flex flex-wrap items-end justify-between gap-3">
+      {/* שורה אחת: מה יש היום, ומה הבא */}
+      <header className="grad-head mb-4 mt-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-light sm:text-3xl">{isToday ? 'היום, ' : ''}<b>{formatLong(date)}</b></h1>
           <p className="mt-1 text-[15px] text-ink/75">
-            <b>{meetings.length}</b> פגישות, <b>{emails.length}</b> מיילים, <b>{work.length}</b> משימות. {done} מתוך {items.length} בוצעו.
-            {next && <> הבאה: <b className="text-navy">{next.start_time} {next.title}</b>.</>}
+            <b>{meetings.length}</b> פגישות · <b>{emails.length}</b> מיילים · <b>{work.length}</b> משימות · {done}/{items.length} בוצעו.
+            {next && <> הבאה: <span className="imp">{next.start_time?.slice(0, 5)} {next.title}</span></>}
           </p>
         </div>
-        <div className="flex gap-2">
-          <Link to={`/day?d=${date}`} className="btn gap-2"><Icon name="calendar" size={18} />היום ביומן</Link>
-        </div>
+        <Link to={`/day?d=${date}`} className="btn gap-2 text-sm"><Icon name="calendar" size={18} />ביומן</Link>
       </header>
 
       <AddBar busy={busy} onAdd={add} />
@@ -155,32 +175,44 @@ export default function Plan() {
       {loading ? (
         <div className="skeleton mt-4 h-48 rounded-lg" />
       ) : (
-        <div className="mt-5 grid gap-5 lg:grid-cols-2 lg:items-start">
-          <Phase n={1} title="פגישות" sub="לפי השעה. לפני כל פגישה: הכנה בלחיצה." empty="אין פגישות. אירוע ביומן נכנס לכאן לבד.">
-            {meetings.map((m) => (
-              <MeetingRow key={m.id} item={m} ev={m.source === 'calendar' ? evById.get(m.source_ref ?? '') : undefined} next={m.id === next?.id} onSave={(p) => save(m.id, p)} onDelete={() => remove(m.id)} />
-            ))}
-          </Phase>
+        <>
+          {untimed.length > 0 && (
+            <section aria-label="בלי שעה" className="mt-5">
+              <h2 className="mb-2 flex items-baseline justify-between gap-2 text-[15px]">
+                <span><b>בלי שעה</b> <span className="text-sm font-normal text-mute">{untimed.length}. שעה בשורה מכניסה אותה לציר.</span></span>
+                <button type="button" className="btn !min-h-9 text-sm" onClick={importTasks} disabled={busy}>משימות פתוחות לכאן</button>
+              </h2>
+              <ol className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 [&>*]:min-w-0">{untimed.map(row)}</ol>
+            </section>
+          )}
 
-          <Phase n={2} title="מיילים" sub="מדביקים את המייל שהתקבל, ומקבלים תשובה מוכנה עם כתובת ונושא." empty="אין מיילים לטיפול. מוסיפים בשורה למעלה, בסוג מייל.">
-            {emails.map((m) => <MailRow key={m.id} item={m} onSave={(p) => save(m.id, p)} onDelete={() => remove(m.id)} />)}
-          </Phase>
+          {/* ציר הזמן: שורה לכל שעה, והשורות של אותה שעה בתוכה */}
+          <section aria-label="ציר היום" className="mt-6">
+            <h2 className="grad-head mb-1 text-lg"><b>ציר היום</b></h2>
+            <ol className="m-0 list-none p-0">
+              {Array.from({ length: h1 - h0 + 1 }, (_, k) => h0 + k).map((h) => {
+                const inHour = timed.filter((i) => Number(i.start_time!.slice(0, 2)) === h)
+                const isNow = h === nowH
+                const past = isToday && h < nowH
+                return (
+                  <li key={h} className={`grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 sm:gap-3 border-t ${isNow ? 'border-bordo' : 'border-line'} ${inHour.length ? 'py-2' : 'min-h-[2.75rem] py-1'}`}>
+                    <span className={`num pt-1 text-sm ${isNow ? 'imp' : past ? 'text-ink/30' : 'text-mute'}`}>{String(h).padStart(2, '0')}:00</span>
+                    <div className="grid min-w-0 gap-2">
+                      {isNow && <p className="m-0 text-xs imp">עכשיו {now}</p>}
+                      {inHour.length > 0 && <ol className="m-0 grid list-none gap-2 p-0">{inHour.map(row)}</ol>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
 
-          <Phase n={3} title="משימות ועבודה ממוקדת" sub="מה שמבצעים בין הפגישות." empty="אין משימות ליום הזה."
-            action={<button type="button" className="btn text-sm" onClick={importTasks} disabled={busy}>משימות פתוחות לכאן</button>}>
-            {work.map((m) => <WorkRow key={m.id} item={m} onSave={(p) => save(m.id, p)} onDelete={() => remove(m.id)} />)}
-          </Phase>
-
-          <Phase n={4} title="סגירת ערב" sub="מה נגמר, ומה עובר למחר." empty="">
-            <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white p-3 shadow-[0_1px_3px_rgba(26,43,74,.12)]">
-              <span className="text-[15px]"><b>{done}</b> בוצעו, <b>{items.filter((i) => !i.done && i.kind !== 'meeting').length}</b> פתוחים.</span>
-              <span className="flex gap-2">
-                <button type="button" className="btn btn-primary text-sm" onClick={moveOpen} disabled={busy}>להעביר את הפתוחים למחר</button>
-                <Link to="/office" className="btn text-sm">סגירת יום במשרד</Link>
-              </span>
-            </li>
-          </Phase>
-        </div>
+          {/* סגירת ערב */}
+          <section aria-label="סגירת ערב" className="grad-band mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg p-3">
+            <span className="text-[15px]"><b>סגירת ערב:</b> {done} בוצעו, <span className={open ? 'imp' : ''}>{open} פתוחים</span>.</span>
+            <button type="button" className="btn btn-primary text-sm" onClick={moveOpen} disabled={busy || !open}>הפתוחים למחר</button>
+          </section>
+        </>
       )}
     </div>
   )
@@ -229,35 +261,28 @@ function AddBar({ busy, onAdd }: { busy: boolean; onAdd: (t: string, k: PlanKind
       </div>
       <input className="min-w-[12rem] flex-1 rounded-md bg-white px-3 py-2 text-[15px] outline-none focus:shadow-[0_0_0_2px_#1A2B4A]" placeholder={hint} aria-label="מה להוסיף"
         value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-      <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !text.trim()}>הוספה</button>
+      <button type="button" className="btn-add" aria-label="הוספה" title="הוספה" onClick={submit} disabled={busy || !text.trim()}>+</button>
     </div>
   )
 }
 
-function Phase({ n, title, sub, empty, action, children }: { n: number; title: string; sub: string; empty: string; action?: React.ReactNode; children: React.ReactNode }) {
-  const has = Array.isArray(children) ? children.length > 0 : !!children
-  return (
-    <section aria-label={title} className="flex flex-col gap-2">
-      <div className="flex items-end justify-between gap-2">
-        <h2 className="text-lg"><span className="num me-2 text-ink/40">{n}</span><b>{title}</b> <span className="text-sm font-normal text-ink/60">{sub}</span></h2>
-        {action}
-      </div>
-      <ol className="flex flex-col gap-2">{has ? children : empty && <li className="rounded-lg bg-soft p-3 text-sm text-ink/60">{empty}</li>}</ol>
-    </section>
-  )
-}
+const KIND_LABEL: Record<string, string> = { meeting: 'פגישה', email: 'מייל', task: 'משימה', focus: 'ממוקד' }
+type RowProps = { item: PlanItem; onSave: (p: Patch) => void; onDelete: () => void; onTask?: () => void }
 
-// ראש שורה משותף: בוצע, שעה, כותרת, מחיקה
-function Head({ item, onSave, onDelete }: { item: PlanItem; onSave: (p: Patch) => void; onDelete: () => void }) {
+// ראש שורה משותף: בוצע, שעה, סוג, כותרת, למשימה, ומחיקה (X תמיד)
+function Head({ item, onSave, onDelete, onTask }: RowProps) {
   const [title, setTitle] = useState(item.title)
   useEffect(() => setTitle(item.title), [item.title])
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <input type="checkbox" className="h-5 w-5 shrink-0" aria-label="בוצע" checked={item.done} onChange={(e) => onSave({ done: e.target.checked })} />
       <input type="time" aria-label="שעה" className="num w-[5.5rem] shrink-0 rounded-md bg-soft px-1.5 py-1 text-sm" value={item.start_time ?? ''} onChange={(e) => onSave({ start_time: e.target.value || null })} />
-      <input aria-label="כותרת" className={`min-w-0 flex-1 rounded-md bg-transparent px-1 py-1 text-[16px] font-semibold hover:bg-soft focus:bg-soft ${item.done ? 'line-through' : ''}`}
+      <span className="hidden shrink-0 rounded bg-soft px-1.5 py-0.5 text-xs text-mute sm:inline">{KIND_LABEL[item.kind] ?? ''}</span>
+      <input aria-label="כותרת" className={`order-last min-w-0 basis-full rounded-md bg-transparent px-1 py-1 text-[16px] sm:order-none sm:basis-0 sm:flex-1 font-semibold hover:bg-soft focus:bg-soft ${item.done ? 'line-through' : ''}`}
         value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => (title.trim() && title !== item.title ? onSave({ title: title.trim() }) : setTitle(item.title))} />
-      <button type="button" className="shrink-0 rounded-md p-1.5 text-ink/40 hover:bg-soft hover:text-[#B42318]" aria-label="מחיקה" onClick={onDelete}><Icon name="x" size={16} /></button>
+      <span className="flex-1 sm:hidden" aria-hidden="true" />
+      {onTask && <button type="button" className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-navy hover:bg-[#E8ECF4]" title="להוסיף לרשימת המשימות" onClick={onTask}>למשימה</button>}
+      <button type="button" className="btn-x" aria-label="מחיקה" title="מחיקה" onClick={onDelete}><Icon name="x" size={16} /></button>
     </div>
   )
 }
@@ -265,7 +290,8 @@ function Head({ item, onSave, onDelete }: { item: PlanItem; onSave: (p: Patch) =
 const card = (done: boolean, extra = '') => `rounded-lg bg-white p-3 shadow-[0_1px_3px_rgba(26,43,74,.12)] ${done ? 'opacity-60' : ''} ${extra}`
 
 // פגישה: פרטי האירוע מהיומן, והכנה בלחיצה (מטרה, משתתפים, מה להביא, שאלות, החלטה). ההכנה נשמרת בשורה
-function MeetingRow({ item, ev, next, onSave, onDelete }: { item: PlanItem; ev?: CalEvent; next: boolean; onSave: (p: Patch) => void; onDelete: () => void }) {
+function MeetingRow({ ev, next, ...rp }: RowProps & { ev?: CalEvent; next: boolean }) {
+  const { item, onSave } = rp
   const app = useApp()
   const n = readNote(item.note)
   const [busy, setBusy] = useState(false)
@@ -279,9 +305,9 @@ function MeetingRow({ item, ev, next, onSave, onDelete }: { item: PlanItem; ev?:
     } catch { app.toast('ההכנה נכשלה') } finally { setBusy(false) }
   }
   return (
-    <li className={card(item.done, next ? 'shadow-[inset_4px_0_0_#1A2B4A,0_1px_3px_rgba(26,43,74,.12)]' : '')}>
-      {next && <p className="mb-1 text-xs font-semibold text-navy">הפגישה הבאה</p>}
-      <Head item={item} onSave={onSave} onDelete={onDelete} />
+    <li className={card(item.done, next ? 'shadow-[inset_-4px_0_0_#7A1E2C,0_1px_3px_rgba(26,43,74,.12)]' : '')}>
+      {next && <p className="mb-1 text-xs imp">הפגישה הבאה</p>}
+      <Head {...rp} />
       {!!(ev?.location || ev?.people?.length) && (
         <p className="mt-1 ps-7 text-sm text-ink/70">{[ev?.location, ev?.people?.join(', ')].filter(Boolean).join(' · ')}</p>
       )}
@@ -298,7 +324,8 @@ function MeetingRow({ item, ev, next, onSave, onDelete }: { item: PlanItem; ev?:
 }
 
 // מייל: מדביקים את מה שהתקבל, ומקבלים תשובה מלאה לעריכה: אל, כתובת, נושא וגוף. פתיחה ב-Gmail מוכנה לשליחה
-function MailRow({ item, onSave, onDelete }: { item: PlanItem; onSave: (p: Patch) => void; onDelete: () => void }) {
+function MailRow(rp: RowProps) {
+  const { item, onSave } = rp
   const app = useApp()
   const n = readNote(item.note)
   const [details, setDetails] = useState(n.details)
@@ -317,15 +344,12 @@ function MailRow({ item, onSave, onDelete }: { item: PlanItem; onSave: (p: Patch
   const field = 'w-full rounded-md bg-soft px-2 py-1.5 text-sm outline-none focus:shadow-[0_0_0_2px_#1A2B4A]'
   return (
     <li className={card(item.done)}>
-      <Head item={item} onSave={onSave} onDelete={onDelete} />
+      <Head {...rp} />
       <textarea aria-label="המייל שהתקבל" rows={d ? 2 : 3} className={`${field} mt-2`} placeholder="הדבקת המייל שהתקבל, או מה רוצים לכתוב"
         value={details} onChange={(e) => setDetails(e.target.value)} onBlur={() => details !== n.details && onSave({ note: writeNote(details, n.prep, d) })} />
       {d ? (
         <div className="mt-2 grid gap-1.5">
-          <div className="grid grid-cols-2 gap-1.5">
-            <input aria-label="אל" className={field} value={d.to_name} placeholder="אל" onChange={(e) => setD({ ...d, to_name: e.target.value })} onBlur={() => keep(d)} />
-            <input aria-label="כתובת" dir="ltr" className={`${field} text-left`} value={d.to_email} placeholder="כתובת מייל" onChange={(e) => setD({ ...d, to_email: e.target.value })} onBlur={() => keep(d)} />
-          </div>
+          <ContactFields name={d.to_name} email={d.to_email} onChange={(n, m) => setD({ ...d, to_name: n, to_email: m })} onCommit={(n, m) => keep({ ...d, to_name: n, to_email: m })} />
           <input aria-label="נושא" className={`${field} font-semibold`} value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} onBlur={() => keep(d)} />
           <textarea aria-label="גוף" rows={6} className={field} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} onBlur={() => keep(d)} />
           <div className="flex flex-wrap gap-2">
@@ -342,13 +366,14 @@ function MailRow({ item, onSave, onDelete }: { item: PlanItem; onSave: (p: Patch
 }
 
 // משימה: בוצע, שעה, כותרת, והערה קצרה
-function WorkRow({ item, onSave, onDelete }: { item: PlanItem; onSave: (p: Patch) => void; onDelete: () => void }) {
+function WorkRow(rp: RowProps) {
+  const { item, onSave } = rp
   const n = readNote(item.note)
   const [note, setNote] = useState(n.details)
   useEffect(() => setNote(readNote(item.note).details), [item.note])
   return (
     <li className={card(item.done)}>
-      <Head item={item} onSave={onSave} onDelete={onDelete} />
+      <Head {...rp} />
       <input aria-label="הערה" className="mt-1 w-full rounded-md bg-transparent px-1 py-0.5 ps-7 text-sm text-ink/75 hover:bg-soft focus:bg-soft" placeholder={item.kind === 'focus' ? 'על מה בדיוק' : 'הערה'}
         value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== n.details && onSave({ note: writeNote(note, n.prep, n.draft) })} />
     </li>

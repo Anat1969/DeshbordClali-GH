@@ -14,6 +14,8 @@ export default {
         bad: '#B3392F',
         good: '#2E7D5B',
         mark: '#FFF1A8',
+        // בורדו: הצבע של החשוב בטקסט (ענת, 07.12.2026). רק למה שדורש תשומת לב, לא לקישוט
+        bordo: '#7A1E2C',
       },
       fontFamily: {
         sans: ['Heebo', 'system-ui', 'sans-serif'],
