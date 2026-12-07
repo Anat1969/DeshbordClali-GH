@@ -98,6 +98,10 @@ export interface MailDraft { to_name: string; to_email: string; subject: string;
 export async function prepMeeting(item: PrepItem): Promise<string> {
   return (await api<{ text: string }>('prepare', { mode: 'prep', item }, FN)).text
 }
+// מייל לאיש הקשר של פגישה, מוכן לשליחה
+export async function draftMeetingMail(item: PrepItem): Promise<MailDraft> {
+  return (await api<{ email: MailDraft }>('prepare', { mode: 'meeting_mail', item }, FN)).email
+}
 export async function draftReply(item: PrepItem): Promise<MailDraft> {
   return (await api<{ email: MailDraft }>('prepare', { mode: 'reply', item }, FN)).email
 }

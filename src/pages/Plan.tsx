@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useApp } from '../lib/ctx'
 import { HE_DAYS_FULL, addDays, formatLong, parseIso, todayIso, weekdayOf } from '../lib/dateUtils'
 import { createPlanItem, deletePlanItem, importPlan, listPlan, updatePlanItem, type PlanItem, type PlanKind } from '../lib/plan'
-import { draftReply, gmailUrl, prepMeeting, type MailDraft } from '../lib/work'
+import { draftMeetingMail, draftReply, gmailUrl, prepMeeting, type MailDraft } from '../lib/work'
 import { useTasks } from '../hooks/useTasks'
 import Icon from '../components/Icon'
 import ContactFields from '../components/ContactFields'
@@ -296,6 +296,22 @@ function MeetingRow({ ev, next, ...rp }: RowProps & { ev?: CalEvent; next: boole
   const n = readNote(item.note)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(next)
+  const [d, setD] = useState<MailDraft | null>(n.draft)
+  const [mailBusy, setMailBusy] = useState(false)
+  const [mailOpen, setMailOpen] = useState(false)
+  useEffect(() => setD(readNote(item.note).draft), [item.note])
+  const facts = () => ({ title: item.title, date: item.plan_date, time: item.start_time, location: ev?.location, people: ev?.people, details: [ev?.description, n.details, n.prep].filter(Boolean).join('\n') || null })
+  // מייל לאיש הקשר של הפגישה: נוסח פעם אחת ונשמר בשורה, כמו ההכנה
+  const mail = async () => {
+    setMailBusy(true)
+    try {
+      const m = await draftMeetingMail(facts())
+      setD(m)
+      setMailOpen(true)
+      onSave({ note: writeNote(n.details, n.prep, m) })
+    } catch { app.toast('הניסוח נכשל') } finally { setMailBusy(false) }
+  }
+  const keep = (m: MailDraft) => onSave({ note: writeNote(n.details, n.prep, m) })
   const prep = async () => {
     setBusy(true)
     try {
@@ -315,11 +331,34 @@ function MeetingRow({ ev, next, ...rp }: RowProps & { ev?: CalEvent; next: boole
         {n.prep
           ? <button type="button" className="btn text-sm" onClick={() => setOpen((o) => !o)}>{open ? 'הסתרת ההכנה' : 'ההכנה'}</button>
           : <button type="button" className="btn btn-primary text-sm" onClick={prep} disabled={busy}>{busy ? 'מכין...' : 'הכנה לפגישה'}</button>}
+        {d
+          ? <button type="button" className="btn text-sm" onClick={() => setMailOpen((o) => !o)}>{mailOpen ? 'הסתרת המייל' : 'המייל'}</button>
+          : <button type="button" className="btn text-sm" onClick={mail} disabled={mailBusy}>{mailBusy ? 'מנסח...' : 'מייל לפגישה'}</button>}
         {ev && <Link to={`/event/${ev.id}`} className="btn text-sm">האירוע</Link>}
         {n.prep && open && <button type="button" className="btn text-sm" onClick={prep} disabled={busy}>הכנה מחדש</button>}
       </div>
       {n.prep && open && <pre className="mt-2 whitespace-pre-wrap rounded-md bg-soft p-3 font-[inherit] text-sm leading-relaxed">{n.prep}</pre>}
+      {d && mailOpen && <DraftEditor d={d} setD={setD} keep={keep} busy={mailBusy} redo={mail} />}
     </li>
+  )
+}
+
+// טיוטת מייל לעריכה: נמען מהספר, נושא, גוף, פתיחה ב-Gmail. משותף לשורת מייל ולמייל של פגישה
+const FIELD = 'w-full rounded-md bg-soft px-2 py-1.5 text-sm outline-none focus:shadow-[0_0_0_2px_#1A2B4A]'
+function DraftEditor({ d, setD, keep, busy, redo, onSent }: { d: MailDraft; setD: (m: MailDraft) => void; keep: (m: MailDraft) => void; busy: boolean; redo: () => void; onSent?: () => void }) {
+  const app = useApp()
+  return (
+    <div className="mt-2 grid gap-1.5">
+      <ContactFields name={d.to_name} email={d.to_email} onChange={(n, m) => setD({ ...d, to_name: n, to_email: m })} onCommit={(n, m) => keep({ ...d, to_name: n, to_email: m })} />
+      {!d.to_email && <p className="m-0 text-xs imp">חסרה כתובת: מקלידים שם ובוחרים מהספר.</p>}
+      <input aria-label="נושא" className={`${FIELD} font-semibold`} value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} onBlur={() => keep(d)} />
+      <textarea aria-label="גוף" rows={6} className={FIELD} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} onBlur={() => keep(d)} />
+      <div className="flex flex-wrap gap-2">
+        <a className="btn btn-primary text-sm" href={gmailUrl(d.to_email, d.subject, d.body)} target="_blank" rel="noreferrer" onClick={onSent}>פתיחה ב-Gmail</a>
+        <button type="button" className="btn text-sm" onClick={() => navigator.clipboard.writeText(`${d.subject}\n\n${d.body}`).then(() => app.toast('הועתק'))}>העתקה</button>
+        <button type="button" className="btn text-sm" onClick={redo} disabled={busy}>{busy ? 'מנסח...' : 'ניסוח מחדש'}</button>
+      </div>
+    </div>
   )
 }
 
@@ -348,16 +387,7 @@ function MailRow(rp: RowProps) {
       <textarea aria-label="המייל שהתקבל" rows={d ? 2 : 3} className={`${field} mt-2`} placeholder="הדבקת המייל שהתקבל, או מה רוצים לכתוב"
         value={details} onChange={(e) => setDetails(e.target.value)} onBlur={() => details !== n.details && onSave({ note: writeNote(details, n.prep, d) })} />
       {d ? (
-        <div className="mt-2 grid gap-1.5">
-          <ContactFields name={d.to_name} email={d.to_email} onChange={(n, m) => setD({ ...d, to_name: n, to_email: m })} onCommit={(n, m) => keep({ ...d, to_name: n, to_email: m })} />
-          <input aria-label="נושא" className={`${field} font-semibold`} value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} onBlur={() => keep(d)} />
-          <textarea aria-label="גוף" rows={6} className={field} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} onBlur={() => keep(d)} />
-          <div className="flex flex-wrap gap-2">
-            <a className="btn btn-primary text-sm" href={gmailUrl(d.to_email, d.subject, d.body)} target="_blank" rel="noreferrer" onClick={() => onSave({ done: true })}>פתיחה ב-Gmail</a>
-            <button type="button" className="btn text-sm" onClick={() => navigator.clipboard.writeText(`${d.subject}\n\n${d.body}`).then(() => app.toast('הועתק'))}>העתקה</button>
-            <button type="button" className="btn text-sm" onClick={draft} disabled={busy}>{busy ? 'מנסח...' : 'ניסוח מחדש'}</button>
-          </div>
-        </div>
+        <DraftEditor d={d} setD={setD} keep={keep} busy={busy} redo={draft} onSent={() => onSave({ done: true })} />
       ) : (
         <button type="button" className="btn btn-primary mt-2 text-sm" onClick={draft} disabled={busy}>{busy ? 'מנסח...' : 'ניסוח תשובה'}</button>
       )}

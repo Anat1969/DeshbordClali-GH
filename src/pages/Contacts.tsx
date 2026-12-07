@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon, { IconButton } from '../components/Icon'
 import { useApp } from '../lib/ctx'
+import { dupeKey, findDupes, mergePair, type Dupe } from '../lib/dupes'
 import { getContacts, gmailUrl, mergeContacts, parseContacts, saveContacts, whatsappUrl, type Contact } from '../lib/work'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const EMPTY: Contact = { name: '', email: '', phone: '' }
+const LS_NOT = 'yoman_not_dupe_v1'
 
 // אנשי קשר: הרשימה שממנה מתמלאות כתובות במייל, בווצאפ ובפרויקטים. חיפוש, פעולה ישירה, עריכה, והדבקה של רשימה שלמה
 export default function Contacts() {
@@ -72,6 +74,21 @@ export default function Contacts() {
     } catch { app.toast('ההוספה נכשלה') }
   }
 
+  // כפילויות: זוגות דומים. "לא אותו אדם" נשמר בדפדפן ולא מוצג שוב
+  const [notDupe, setNotDupe] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(LS_NOT) ?? '[]') } catch { return [] } })
+  const [showDupes, setShowDupes] = useState(false)
+  const dupes = useMemo(() => findDupes(list ?? []).filter((d) => !notDupe.includes(dupeKey(d))), [list, notDupe])
+  const merge = (d: Dupe) => {
+    if (!list) return
+    const { keep, drop } = mergePair(d.a, d.b)
+    persist(list.filter((x) => x !== drop).map((x) => (x.name === keep.name && x !== drop ? keep : x)), `אוחד: ${keep.name}`)
+  }
+  const dismiss = (d: Dupe) => {
+    const next = [...notDupe, dupeKey(d)]
+    setNotDupe(next)
+    try { localStorage.setItem(LS_NOT, JSON.stringify(next)) } catch { /* אחסון חסום */ }
+  }
+
   const withMail = (list ?? []).filter((c) => c.email).length
   const withPhone = (list ?? []).filter((c) => c.phone).length
 
@@ -110,6 +127,32 @@ export default function Contacts() {
           <button type="button" className="btn btn-primary mt-3" disabled={fresh.length === 0} onClick={importBulk}>
             <Icon name="plus" size={16} />{fresh.length ? `הוספת ${fresh.length} לאנשי הקשר` : 'אין חדשים להוספה'}
           </button>
+        </section>
+      )}
+
+      {/* כפילויות: זוג לכל שורה, ואיחוד בלחיצה */}
+      {dupes.length > 0 && (
+        <section className="mt-3 rounded-lg bg-[#F8EEF0] p-3" aria-label="כפילויות">
+          <button type="button" className="flex w-full items-center justify-between gap-2 text-right" aria-expanded={showDupes} onClick={() => setShowDupes((v) => !v)}>
+            <span><b className="imp">כפילויות אפשריות: <span className="num">{dupes.length}</span></b> <span className="text-sm text-mute">אותו אדם פעמיים. איחוד משאיר את מי שיש לו יותר פרטים, ומשלים את החסר.</span></span>
+            <span className="btn !min-h-9 shrink-0 text-sm">{showDupes ? 'הסתרה' : 'לבדיקה'}</span>
+          </button>
+          {showDupes && (
+            <ol className="m-0 mt-3 grid list-none gap-2 p-0 lg:grid-cols-2">
+              {dupes.map((d) => (
+                <li key={dupeKey(d)} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-white p-2.5 shadow-btn">
+                  <div className="min-w-0 flex-1">
+                    {[d.a, d.b].map((c) => (
+                      <p key={c.name} className="m-0 truncate text-[15px]"><b>{c.name}</b> <span className="text-sm text-mute" dir="ltr">{[c.email, c.phone].filter(Boolean).join(' · ')}</span></p>
+                    ))}
+                    <p className="m-0 text-xs text-mute">{d.why}</p>
+                  </div>
+                  <button type="button" className="btn btn-primary !min-h-9 text-sm" onClick={() => merge(d)}>איחוד</button>
+                  <button type="button" className="btn !min-h-9 text-sm" onClick={() => dismiss(d)}>לא אותו אדם</button>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
       )}
 
