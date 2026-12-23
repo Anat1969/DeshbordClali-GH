@@ -2,6 +2,8 @@ import { useMemo } from 'react'
 import type { CalEvent } from '../types'
 import CategoryLegend from './CategoryLegend'
 import TimeGrid from './TimeGrid'
+import { beginDrag } from '../lib/dragEvent'
+import { useApp } from '../lib/ctx'
 import Icon, { IconButton } from './Icon'
 import type { MilestoneMark } from '../lib/projects'
 import { SLOTS, slotOf } from '../lib/categories'
@@ -44,6 +46,7 @@ export default function CalendarMonthView({ mode, anchor, events, selected, flas
     return m
   }, [events])
   const today = todayIso()
+  const app = useApp()
   const isGrid = mode === 'month' || mode === 'bimonth' || mode === 'quarter'
   const rows = Math.ceil(days.length / 7)
   // ימי השבוע תמיד מיום ראשון. העמודה של היום מסומנת
@@ -89,6 +92,8 @@ export default function CalendarMonthView({ mode, anchor, events, selected, flas
       <div
         key={iso}
         role="gridcell"
+        data-day={iso}
+        data-label={formatShort(iso)}
         tabIndex={0}
         aria-selected={isSel}
         data-today={isToday || undefined}
@@ -147,6 +152,8 @@ export default function CalendarMonthView({ mode, anchor, events, selected, flas
                     onOpenEvent(e)
                   }}
                   onDoubleClick={(ev) => ev.stopPropagation()}
+                  data-ev={e.id}
+                  onPointerDown={(pe) => beginDrag(pe, e, 'move', (p) => { app.ev.update(e.id, p).catch(() => app.toast('ההעברה נכשלה, האירוע חזר למקומו')) })}
                   style={{ background: sl?.color ?? '#1A2B4A', color: sl?.fg ?? '#FFFFFF', boxShadow: isNext ? '0 0 0 3px #FFE066' : undefined }}
                   className={`flex items-start gap-1.5 rounded-md px-1.5 py-1 text-right text-xs leading-snug hover:opacity-85 sm:text-sm ${flashId === e.id ? 'flash' : ''}`}
                   title={e.title}

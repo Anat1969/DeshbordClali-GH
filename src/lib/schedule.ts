@@ -29,7 +29,7 @@ const movable = (i: PlanItem) => !i.done && i.kind !== 'meeting' && (!i.start_ti
 // בלי full זזות רק שורות בלי שעה ושורות שהשעה שלהן כבר עברה, כדי שהתוכנית לא תקפוץ בכל פתיחה.
 export function schedule(items: PlanItem[], o: { hours: Hours; now: number | null; full: boolean }): SlotUpdate[] {
   const end = o.hours.to * 60
-  const start = Math.max(o.hours.from * 60, o.now == null ? 0 : Math.ceil(o.now / 5) * 5)
+  const start = Math.max(o.hours.from * 60, o.now == null ? 0 : Math.ceil(o.now / 15) * 15)
   const move = items.filter((i) => movable(i) && (o.full || !i.start_time || (o.now != null && toMin(i.start_time) + durOf(i) <= o.now)))
   const ids = new Set(move.map((i) => i.id))
   const busy = items.filter((i) => i.start_time && !ids.has(i.id)).map((i) => [toMin(i.start_time!), toMin(i.start_time!) + durOf(i)] as [number, number])
@@ -42,7 +42,7 @@ export function schedule(items: PlanItem[], o: { hours: Hours; now: number | nul
     while (t + d <= end) {
       const hit = busy.find(([s, e]) => t < e && t + d > s)
       if (!hit) { slot = t; break }
-      t = Math.ceil(hit[1] / 5) * 5
+      t = Math.ceil(hit[1] / 15) * 15
     }
     if (slot != null) busy.push([slot, slot + d])
     const st = slot == null ? null : toHM(slot)

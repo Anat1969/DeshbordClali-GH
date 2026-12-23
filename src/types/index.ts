@@ -12,6 +12,7 @@ export interface CalEvent {
   source_file_url: string | null // נתיב ב-Storage
   source_file_name: string | null
   category: string | null // מפתח צבע: red, orange, yellow, green, blue, indigo, violet
+  minutes?: number | null // משך בדקות. ריק: שעה אחת
   reminder_sent: boolean
   created_at: string
   updated_at: string
@@ -29,6 +30,7 @@ export interface EventDraft {
   source_file_url: string | null
   source_file_name: string | null
   category: string | null
+  minutes?: number | null
 }
 
 export const emptyDraft = (): EventDraft => ({

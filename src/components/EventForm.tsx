@@ -23,14 +23,20 @@ export default function EventForm({ value, onChange, showErrors, autoFocus, onSu
         <input id="f-title" autoFocus={autoFocus} className={`field ${missingTitle ? 'invalid' : ''}`} value={value.title} onChange={(e) => set('title', e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSubmit?.()} />
         {missingTitle && <p className="mt-1 text-sm text-bad">חסר שם. כדאי להזין שם קצר לאירוע.</p>}
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         <div>
           <label className="label" htmlFor="f-date">תאריך</label>
           <input id="f-date" type="date" className={`field num ${missingDate ? 'invalid' : ''}`} value={value.event_date ?? ''} onChange={(e) => set('event_date', e.target.value || null)} />
         </div>
         <div>
           <label className="label" htmlFor="f-time">שעה (לא חובה)</label>
-          <input id="f-time" type="time" className="field num" value={value.event_time ?? ''} onChange={(e) => set('event_time', e.target.value || null)} />
+          <input id="f-time" type="time" step={900} className="field num" value={value.event_time ?? ''} onChange={(e) => set('event_time', e.target.value || null)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="f-min">משך</label>
+          <select id="f-min" className="field num" value={value.minutes ?? 60} onChange={(e) => set('minutes', Number(e.target.value))}>
+            {[15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480].map((m) => <option key={m} value={m}>{m < 60 ? `${m} דקות` : m === 60 ? 'שעה' : m % 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} שעות` : `${m / 60} שעות`}</option>)}
+          </select>
         </div>
       </div>
       {missingDate && <p className="-mt-2 text-sm text-bad">לא נמצא תאריך במסמך. בחרי תאריך כדי לשמור.</p>}
