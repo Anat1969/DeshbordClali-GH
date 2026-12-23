@@ -13,6 +13,7 @@ const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString
 const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
 
 const COLS = 'id,text,note,done,done_at,created_at,docs'
+const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
 const BUCKET = 'yoman-documents'
 
 type Doc = { id: string; kind: 'file' | 'link'; name: string; url?: string; path?: string; size?: number }
@@ -46,7 +47,11 @@ Deno.serve(async (req) => {
       const text = String(b.text ?? '').trim().slice(0, 500)
       if (!text) return json({ error: 'missing_text' }, 400)
       const { data, error } = await sb.from('yoman_tasks').insert({ owner_hash: owner, text }).select(COLS).single()
-      return error ? json({ error: error.message }, 500) : json({ task: data })
+      if (error) return json({ error: error.message }, 500)
+      // משימה חדשה נכנסת מיד לתוכנית של היום (שעון ישראל), והשיבוץ קובע לה שעה
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
+      await sb.from('yoman_plan_items').insert({ owner_hash: owner, plan_date: today, title: text.slice(0, 200), kind: 'task', source: 'task', source_ref: data.id })
+      return json({ task: data })
     }
 
     case 'update': {
@@ -59,7 +64,13 @@ Deno.serve(async (req) => {
         patch.done_at = p.done ? new Date().toISOString() : null
       }
       const { data, error } = await sb.from('yoman_tasks').update(patch).eq('id', b.id).eq('owner_hash', owner).select(COLS).single()
-      return error ? json({ error: error.message }, 500) : json({ task: data })
+      if (error) return json({ error: error.message }, 500)
+      // אותו דבר בשורה המקושרת בתוכנית היומית: בוצע וכותרת
+      const pp: Record<string, unknown> = {}
+      if ('done' in patch) pp.done = patch.done
+      if (patch.text) pp.title = String(patch.text).slice(0, 200)
+      if (Object.keys(pp).length) await sb.from('yoman_plan_items').update(pp).eq('owner_hash', owner).eq('source', 'task').eq('source_ref', data.id)
+      return json({ task: data })
     }
 
     case 'delete': {
@@ -67,6 +78,7 @@ Deno.serve(async (req) => {
       const t = await getTask(b.id)
       const paths = ((t?.docs ?? []) as Doc[]).flatMap((d) => (d.kind === 'file' && d.path?.startsWith(prefix) ? [d.path] : []))
       if (paths.length) await sb.storage.from(BUCKET).remove(paths)
+      await sb.from('yoman_plan_items').delete().eq('owner_hash', owner).eq('source', 'task').eq('source_ref', String(b.id))
       const { error } = await sb.from('yoman_tasks').delete().eq('id', b.id).eq('owner_hash', owner)
       return error ? json({ error: error.message }, 500) : json({ ok: true })
     }

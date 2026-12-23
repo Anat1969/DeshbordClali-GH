@@ -3,7 +3,9 @@ import { useTasks } from '../hooks/useTasks'
 import { useSpeech } from '../hooks/useSpeech'
 import { useApp } from '../lib/ctx'
 import Icon, { IconButton } from './Icon'
-import { formatCreated } from '../lib/dateUtils'
+import { Link } from 'react-router-dom'
+import { addDays, formatCreated, formatShort, todayIso } from '../lib/dateUtils'
+import { planLinks, type TaskLink } from '../lib/plan'
 import DocLink from './DocLink'
 import { MAX_DOC_BYTES } from '../lib/tasks'
 import VoiceButton from './VoiceButton'
@@ -21,6 +23,9 @@ export default function TaskList({ page }: { page?: boolean } = {}) {
   const speech = useSpeech((t) => setText((v) => (v + ' ' + t).trim()))
 
   const open = tasks.filter((t) => !t.done).length
+  // לאיזה יום ושעה כל משימה פתוחה משובצת. משימה חדשה נכנסת לבד להיום, ולכן קוראים שוב כשהרשימה משתנה
+  const [links, setLinks] = useState<Map<string, TaskLink>>(new Map())
+  useEffect(() => { planLinks().then(setLinks).catch(() => { /* בלי שיבוץ: הרשימה עובדת כרגיל */ }) }, [tasks.length])
   const shown = useMemo(() => {
     const l = tasks.filter((t) => (filter === 'all' ? true : filter === 'open' ? !t.done : t.done))
     // פתוחות למעלה, בוצעו למטה
@@ -83,7 +88,7 @@ export default function TaskList({ page }: { page?: boolean } = {}) {
           </li>
         )}
         {shown.map((t) => (
-          <TaskRow key={t.id} task={t} onPatch={patch} onRemove={remove} docs={{ addLink, addFile, removeDoc }} />
+          <TaskRow key={t.id} task={t} link={t.done ? undefined : links.get(t.id)} onPatch={patch} onRemove={remove} docs={{ addLink, addFile, removeDoc }} />
         ))}
       </ul>
     </section>
@@ -96,7 +101,7 @@ interface DocApi {
   removeDoc: (id: string, docId: string) => Promise<void>
 }
 
-function TaskRow({ task, onPatch, onRemove, docs }: { task: Task; onPatch: (id: string, p: Partial<Pick<Task, 'text' | 'note' | 'done'>>) => Promise<void>; onRemove: (id: string) => Promise<void>; docs: DocApi }) {
+function TaskRow({ task, link, onPatch, onRemove, docs }: { task: Task; link?: TaskLink; onPatch: (id: string, p: Partial<Pick<Task, 'text' | 'note' | 'done'>>) => Promise<void>; onRemove: (id: string) => Promise<void>; docs: DocApi }) {
   const app = useApp()
   const [noteOpen, setNoteOpen] = useState(false)
   const [note, setNote] = useState(task.note ?? '')
@@ -181,6 +186,12 @@ function TaskRow({ task, onPatch, onRemove, docs }: { task: Task; onPatch: (id: 
               <Icon name="clock" size={12} />
               {formatCreated(task.created_at)}
             </p>
+          )}
+          {link && (
+            <Link to={link.plan_date === todayIso() ? '/today' : `/today?d=${link.plan_date}`} className="mt-0.5 inline-block text-xs font-semibold text-navy underline-offset-4 hover:underline">
+              {link.plan_date === todayIso() ? 'היום' : link.plan_date === addDays(todayIso(), 1) ? 'מחר' : formatShort(link.plan_date)}
+              {link.start_time ? <span className="num"> {link.start_time.slice(0, 5)}</span> : ', ממתינה לשעה'}
+            </Link>
           )}
         </div>
         {/* הערה ומחיקה: אייקונים בצד שמאל של השורה, כדי לפנות מקום לטקסט */}
