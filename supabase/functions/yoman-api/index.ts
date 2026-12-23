@@ -13,14 +13,16 @@ const json = (body: unknown, status = 200) =>
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
 
-const COLS = 'id,title,event_date,event_time,location,people,description,raw_source,source_file_url,source_file_name,category,reminder_sent,created_at,updated_at'
-const FIELDS = ['title', 'event_date', 'event_time', 'location', 'people', 'description', 'raw_source', 'source_file_url', 'source_file_name', 'category']
+const COLS = 'id,title,event_date,event_time,location,people,description,raw_source,source_file_url,source_file_name,category,minutes,reminder_sent,created_at,updated_at'
+const FIELDS = ['title', 'event_date', 'event_time', 'location', 'people', 'description', 'raw_source', 'source_file_url', 'source_file_name', 'category', 'minutes']
 
 // רק שדות מותרים נכנסים לטבלה
 function pick(src: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const f of FIELDS) if (f in src) out[f] = src[f]
   if ('event_time' in out && !out.event_time) out.event_time = null
+  // משך בדקות: 15 עד 24 שעות, אחרת ריק (שעה אחת)
+  if ('minutes' in out) { const n = Math.round(Number(out.minutes)); out.minutes = Number.isFinite(n) && n >= 15 && n <= 1440 ? n : null }
   if ('category' in out && !['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'violet'].includes(String(out.category))) out.category = null
   return out
 }

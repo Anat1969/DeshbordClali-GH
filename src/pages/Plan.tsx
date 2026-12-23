@@ -81,6 +81,17 @@ export default function Plan() {
         await importPlan(date, missing.map((e) => ({ source: 'calendar' as const, source_ref: e.id, title: e.title, start_time: e.event_time ? e.event_time.slice(0, 5) : null, end_time: null, kind: 'meeting' as const })))
         list = await listPlan(date)
       }
+      // אירוע שהוזז ביומן (שעה, משך, שם) מוצג כאן כפי שהוא ביומן, ואירוע שעבר ליום אחר או נמחק יורד מכאן
+      const evs = new Map(eventsOf(date).map((e) => [e.id, e]))
+      if (!app.ev.loading) {
+        const gone = list.filter((i) => i.source === 'calendar' && !evs.has(i.source_ref ?? ''))
+        for (const i of gone) await deletePlanItem(i.id).catch(() => { /* נשאר עד הפתיחה הבאה */ })
+        list = list.filter((i) => !gone.includes(i))
+      }
+      list = list.map((i) => {
+        const e = i.source === 'calendar' ? evs.get(i.source_ref ?? '') : undefined
+        return e ? { ...i, title: e.title, start_time: e.event_time ? e.event_time.slice(0, 5) : null, minutes: e.minutes ?? 60 } : i
+      })
       setItems(await place(list, full))
     } catch {
       app.toast('טעינת היום נכשלה')
@@ -172,7 +183,6 @@ export default function Plan() {
   const hrs = timed.map((i) => Number(i.start_time!.slice(0, 2)))
   const h0 = Math.min(7, hours.from, ...hrs)
   const h1 = Math.max(21, hours.to - 1, ...hrs)
-  const nowH = isToday ? Number(now.slice(0, 2)) : -1
   const row = (i: PlanItem) => {
     const props = { item: i, onSave: (p: Patch) => save(i.id, p), onDelete: () => remove(i.id), onTask: i.source === 'task' ? undefined : () => toTask(i) }
     return i.kind === 'meeting'
@@ -230,13 +240,16 @@ export default function Plan() {
               </span>
             </h2>
             <ol className="m-0 list-none p-0">
-              {Array.from({ length: h1 - h0 + 1 }, (_, k) => h0 + k).map((h) => {
-                const inHour = timed.filter((i) => Number(i.start_time!.slice(0, 2)) === h)
-                const isNow = h === nowH
-                const past = isToday && h < nowH
+              {Array.from({ length: (h1 - h0 + 1) * 2 }, (_, k) => h0 * 60 + k * 30).map((slot) => {
+                const h = slot / 60
+                const half = slot % 60 !== 0
+                const inHour = timed.filter((i) => { const m = toMin(i.start_time!); return m >= slot && m < slot + 30 })
+                const nowM = isToday ? toMin(now) : -1
+                const isNow = nowM >= slot && nowM < slot + 30
+                const past = isToday && slot + 30 <= nowM
                 return (
-                  <li key={h} className={`grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 sm:gap-3 border-t ${isNow ? 'border-bordo' : 'border-line'} ${inHour.length ? 'py-2' : 'min-h-[2.75rem] py-1'}`}>
-                    <span className={`num pt-1 text-sm ${isNow ? 'imp' : past ? 'text-ink/30' : 'text-mute'}`}>{String(h).padStart(2, '0')}:00</span>
+                  <li key={slot} className={`grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 sm:gap-3 border-t ${isNow ? 'border-bordo' : half ? 'border-dashed border-line' : 'border-line'} ${inHour.length ? 'py-2' : 'min-h-[1.75rem] py-0.5'}`}>
+                    <span className={`num pt-0.5 ${half ? 'text-xs' : 'text-sm'} ${isNow ? 'imp' : past ? 'text-ink/30' : half ? 'text-ink/50' : 'text-mute'}`}>{String(Math.floor(h)).padStart(2, '0')}:{half ? '30' : '00'}</span>
                     <div className="grid min-w-0 gap-2">
                       {isNow && <p className="m-0 text-xs imp">עכשיו {now}</p>}
                       {inHour.length > 0 && <ol className="m-0 grid list-none gap-2 p-0">{inHour.map(row)}</ol>}
@@ -342,7 +355,7 @@ function Head({ item, onSave, onDelete, onTask }: RowProps) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <input type="checkbox" className="h-5 w-5 shrink-0" aria-label="בוצע" checked={item.done} onChange={(e) => onSave({ done: e.target.checked })} />
-      <input type="time" aria-label="שעה" className="num w-[5.5rem] shrink-0 rounded-md bg-soft px-1.5 py-1 text-sm" value={item.start_time ?? ''} onChange={(e) => onSave({ start_time: e.target.value || null })} />
+      <input type="time" step={900} aria-label="שעה" className="num w-[5.5rem] shrink-0 rounded-md bg-soft px-1.5 py-1 text-sm" value={item.start_time ?? ''} onChange={(e) => onSave({ start_time: e.target.value || null })} />
       {item.kind !== 'meeting' && (
         <button type="button" className="num shrink-0 rounded-md bg-soft px-1.5 py-1 text-xs hover:bg-[#E8ECF4]" title="משך: לחיצה מחליפה" aria-label={`משך ${fmtDur(durOf(item))}, לחיצה מחליפה`}
           onClick={() => onSave({ minutes: DURS[(DURS.indexOf(durOf(item)) + 1) % DURS.length] })}>{fmtDur(durOf(item))}</button>
